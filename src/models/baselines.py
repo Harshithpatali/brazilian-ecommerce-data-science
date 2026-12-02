@@ -6,20 +6,9 @@ from sklearn.base import BaseEstimator, ClassifierMixin
 
 
 class UnivariateRepeatPurchaseBaseline(ClassifierMixin, BaseEstimator):
-    """
-    Point-in-time single-feature ranking baseline.
+    """Point-in-time single-feature ranking baseline with train-only scaling."""
 
-    The raw feature is monotonically transformed into a bounded score so it
-    can be evaluated by the same repeat-purchase average-precision scorer and
-    passed through the same training-only Platt calibration stage.
-    """
-
-    def __init__(
-        self,
-        feature_name: str,
-        direction: str = "higher",
-        transform: str = "log1p",
-    ):
+    def __init__(self, feature_name: str, direction: str = "higher", transform: str = "log1p"):
         self.feature_name = feature_name
         self.direction = direction
         self.transform = transform
@@ -27,9 +16,7 @@ class UnivariateRepeatPurchaseBaseline(ClassifierMixin, BaseEstimator):
     def _raw_score(self, X: pd.DataFrame) -> np.ndarray:
         if self.feature_name not in X.columns:
             raise ValueError(f"Missing baseline feature: {self.feature_name}")
-        values = pd.to_numeric(
-            X[self.feature_name], errors="coerce"
-        ).fillna(0.0).to_numpy(dtype=float)
+        values = pd.to_numeric(X[self.feature_name], errors="coerce").fillna(0.0).to_numpy(dtype=float)
         values = np.nan_to_num(values, nan=0.0, posinf=0.0, neginf=0.0)
         if self.transform == "log1p":
             values = np.log1p(np.maximum(values, 0.0))
@@ -47,8 +34,14 @@ class UnivariateRepeatPurchaseBaseline(ClassifierMixin, BaseEstimator):
         if self.transform not in {"log1p", "identity"}:
             raise ValueError("transform must be 'log1p' or 'identity'.")
         values = self._raw_score(X)
-        self.minimum_ = float(np.min(values))
-        self.maximum_ = float(np.max(values))
+        if len(values) == 0:
+            raise ValueError("Cannot fit a univariate baseline on an empty dataset.")
+        self.center_ = float(np.median(values))
+        self.scale_ = float(np.subtract(*np.percentile(values, [75, 25])))
+        if not np.isfinite(self.scale_) or self.scale_ <= 1e-12:
+            self.scale_ = float(np.std(values))
+        if not np.isfinite(self.scale_) or self.scale_ <= 1e-12:
+            self.scale_ = 1.0
         self.classes_ = np.array([0, 1])
         self.n_features_in_ = X.shape[1]
         if hasattr(X, "columns"):
@@ -56,15 +49,11 @@ class UnivariateRepeatPurchaseBaseline(ClassifierMixin, BaseEstimator):
         return self
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
-        if not hasattr(self, "minimum_"):
+        if not hasattr(self, "center_"):
             raise RuntimeError("The baseline estimator has not been fitted.")
         values = self._raw_score(X)
-        span = self.maximum_ - self.minimum_
-        if span <= 0:
-            repeat_probability = np.full(len(values), 0.5, dtype=float)
-        else:
-            repeat_probability = (values - self.minimum_) / span
-        repeat_probability = np.clip(repeat_probability, 1e-6, 1.0 - 1e-6)
+        standardized = np.clip((values - self.center_) / self.scale_, -30.0, 30.0)
+        repeat_probability = 1.0 / (1.0 + np.exp(-standardized))
         return np.column_stack([repeat_probability, 1.0 - repeat_probability])
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:

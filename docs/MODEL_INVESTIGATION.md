@@ -14,6 +14,8 @@ Holdout ROC-AUC for the selected model is 0.5494. The positive event prevalence 
 
 ## What the evidence suggests
 
+The univariate baseline implementation was also audited: its earlier min-max scaling clipped any evaluation value above the training maximum to the same top score. The baseline now uses a training-only robust scale and monotonic sigmoid mapping, preserving rank distinctions outside the training range. Re-run training-period CV to quantify the corrected baseline; do not change or retune the frozen v6 holdout.
+
 1. **Sparse event:** only 882 positive events occur among 143,208 final test snapshots. PR-AUC is therefore the primary ranking metric; accuracy is not informative.
 2. **Simple behavioural signal dominates:** lifetime order frequency is stronger on the final holdout than the selected multivariate model. The model's CV advantage did not transfer.
 3. **Generalization gap:** Random Forest leads lifetime frequency in temporal CV by about 0.00089 PR-AUC but trails it on holdout by about 0.00617. This is consistent with unstable weak signal, cohort drift, or model selection noise—not evidence that the holdout should be adjusted.

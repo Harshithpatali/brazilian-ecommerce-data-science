@@ -79,3 +79,16 @@ def test_model_search_includes_rfm_baselines_alongside_ml_estimators():
         "baseline_recent_frequency_only",
         "baseline_lifetime_frequency_only",
     } <= set(models)
+
+
+def test_univariate_baseline_preserves_ranking_above_training_maximum():
+    import pandas as pd
+    from src.models.baselines import UnivariateRepeatPurchaseBaseline
+
+    train = pd.DataFrame({"lifetime_delivered_orders": [0, 1, 2]})
+    future = pd.DataFrame({"lifetime_delivered_orders": [3, 4, 5]})
+    baseline = UnivariateRepeatPurchaseBaseline("lifetime_delivered_orders", direction="higher")
+    baseline.fit(train, np.array([1, 0, 0]))
+    repeat_probability = baseline.predict_proba(future)[:, 0]
+    assert np.all(np.diff(repeat_probability) > 0)
+    assert len(np.unique(repeat_probability)) == len(future)

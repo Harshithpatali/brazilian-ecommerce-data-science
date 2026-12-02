@@ -4,6 +4,19 @@
 
 The frozen v6 evaluation is not production eligible. On the previously reported final chronological holdout, the multivariate model achieved PR-AUC **0.01048**, below the lifetime-frequency baseline at **0.01665**. Precision at 5%, 10% and 20% contact capacity also failed the promotion gate. The existing holdout is a historical benchmark; it must not be used repeatedly to tune features or thresholds.
 
+## Baseline diagnostics and scoring correction
+
+The univariate frequency/recency baseline now uses a training-only robust scale and a monotonic sigmoid score. Unlike the previous min-max normalization, it does not clip every holdout value above the training maximum to the same score, preserving the ranking of customers whose future frequency exceeds the training range. This affects baseline cross-validation scoring; it does not change the frozen v6 holdout metrics.
+
+Run the read-only monthly and customer-segment comparison against the frozen prediction artifact:
+
+```bash
+python -m scripts.analyze_repeat_purchase_baselines --bootstrap 500
+pytest -q tests/test_repeat_purchase_scoring.py tests/test_repeat_purchase_baseline_diagnostics.py
+```
+
+The report compares the saved model ranking with recency-only, recent-frequency-only and lifetime-frequency-only baselines overall, by month, and for known/unseen customers. It does not fit a model or tune against the frozen holdout.
+
 ## What changed in this iteration
 
 - Candidate pipelines can now be built against an explicit feature subset using `build_models(feature_cols=...)`.
