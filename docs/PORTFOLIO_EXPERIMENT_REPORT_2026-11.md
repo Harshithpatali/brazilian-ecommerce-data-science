@@ -49,3 +49,16 @@ Record the following with every run:
 ## Data rebuild status
 
 The latest available automated v6 rebuild attempt (22 November 2026) passed unit/regression tests but stopped at the read-only Supabase schema preflight. The database connection returned a Supabase tenant/user-not-found error; downstream source profiling, SQL rebuild, model training and artifact publication were skipped. This is an external database-connection/configuration blocker, not a model-training result. Until the database connection is repaired and a fresh source snapshot is rebuilt, no new feature-ablation metric or model promotion claim is available.
+
+## Future independent holdout protocol
+
+The frozen v6 test's last snapshot date is `2018-07-01`. Phase 6 is intentionally
+not reported as completed until a source rebuild provides at least two later
+monthly snapshot cohorts with complete 90-day labels and sufficient event
+support. Run `python -m scripts.evaluate_future_repeat_purchase_holdout` to
+score the saved v6 model once on those later rows.
+
+The evaluator never refits or tunes the model and never includes snapshots on
+or before the historical v6 test end. If the current Olist extract has no
+qualifying later rows, no new holdout metric exists. The previous v6 metrics
+remain frozen historical results, not a substitute for a future-period test.

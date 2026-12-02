@@ -66,3 +66,26 @@ The task is to rank first-time delivered customers by the likelihood of a second
 - Repeated customer snapshots are dependent; temporal folds and customer-cluster uncertainty are important.
 - Customers without a fully observed 90-day outcome window must remain excluded/right-censored according to the SQL target contract.
 - A model that fails the baseline comparison is still a valid research result, not a reason to tune against the final test.
+
+## New later-period holdout (Phase 6)
+
+The v6 model's historical test window ends at the final snapshot date recorded in
+`models/model_metadata.json` (`2018-07-01`). The frozen model can be evaluated
+once on later, fully matured customer-month snapshots with:
+
+```bash
+python -m scripts.evaluate_future_repeat_purchase_holdout
+pytest -q tests/test_future_repeat_purchase_holdout.py
+```
+
+The evaluator loads the saved v6 model and scores only snapshots strictly later
+than the old test end. It does not fit, tune, recalibrate, or alter the model.
+It requires at least two later monthly cohorts and 30 repeat-purchase events,
+then compares PR-AUC and monthly precision at 5%, 10%, and 20% capacity against
+recency, recent-frequency, and lifetime-frequency baselines. It writes a
+one-time report under `reports/model_research/`.
+
+If no later matured snapshots exist, the evaluator stops and explains that a
+newer source-data period is required. Do not move the old test boundary, reuse
+the old test as a new holdout, or weaken the maturity requirement to force a
+result. A failed promotion gate remains a valid outcome.
