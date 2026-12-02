@@ -6,12 +6,16 @@ from scripts.evaluate_future_repeat_purchase_holdout import select_future_holdou
 
 def test_future_holdout_excludes_all_rows_in_historical_test_window():
     frame = pd.DataFrame({
-        "customer_unique_id": ["a", "b", "c"],
-        "snapshot_date": pd.to_datetime(["2018-06-01", "2018-07-01", "2018-08-01"]),
-        "churned": [0, 1, 0],
+        "customer_unique_id": ["old-a", "old-b"] + [f"future-{i}" for i in range(30)],
+        "snapshot_date": pd.to_datetime(
+            ["2018-06-01", "2018-07-01"] + ["2018-08-01"] * 15 + ["2018-09-01"] * 15
+        ),
+        "churned": [0, 1] + [0] * 30,
     })
     future = select_future_holdout(frame, "2018-07-01")
-    assert future["snapshot_date"].dt.strftime("%Y-%m-%d").tolist() == ["2018-08-01"]
+    assert future["snapshot_date"].min() > pd.Timestamp("2018-07-01")
+    assert future["snapshot_date"].nunique() == 2
+    assert len(future) == 30
 
 
 def test_future_holdout_fails_when_no_later_period_exists():
