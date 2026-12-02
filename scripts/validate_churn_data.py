@@ -16,7 +16,7 @@ MIN_REPEAT_PURCHASE_ROWS = 2_000
 
 
 def assert_minimum_dataset_population(summary: dict[str, object]) -> None:
-    """Reject truncated or stale second/third-purchase cohorts."""
+    """Reject truncated or stale subsequent repeat-purchase cohorts."""
     requirements = {
         "rows": MIN_DATASET_ROWS,
         "customers": MIN_DATASET_CUSTOMERS,

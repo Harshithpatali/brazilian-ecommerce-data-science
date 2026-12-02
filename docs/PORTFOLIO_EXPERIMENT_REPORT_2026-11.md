@@ -1,7 +1,7 @@
 # Repeat-purchase model experiment report
 
 **Report status:** reproducible evaluation record; no new training run is claimed by this document.  
-**Target:** second delivered purchase within 90 days of a customer-month snapshot.  
+**Target:** at least one subsequent delivered purchase within 90 days of an eligible customer-month snapshot; not restricted to the second delivered order.  
 **Evaluation policy:** chronological splits with a 90-day label-window purge; final holdout is frozen.
 
 ## Current evidence (v6)

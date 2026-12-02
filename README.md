@@ -31,7 +31,7 @@ The new [Advanced Customer Science methods guide](docs/ADVANCED_CUSTOMER_SCIENCE
 
 ## Decision-maker brief
 
-[Second-purchase and retention decision brief](docs/DECISION_BRIEF.md) — translates the customer analytics into a CRM decision workflow and explains why the current propensity model remains research-only.
+[Repeat-purchase and retention decision brief](docs/DECISION_BRIEF.md) — translates the customer analytics into a CRM decision workflow and explains why the current propensity model remains research-only.
 
 ## Customer intelligence and decision science
 
@@ -273,19 +273,19 @@ sql/
 
 Every script is designed to be **rerunnable against a live database** without manual cleanup — tables are dropped and rebuilt deterministically.
 
-## 🤖 Machine Learning — Second-Purchase Propensity Intelligence
+## 🤖 Machine Learning — Repeat-Purchase Propensity Intelligence
 
-**Business question:** After a customer's first delivered order, how likely are they to place a second delivered order within the next 90 days, and which customers should receive limited campaign capacity?
+**Business question:** At an eligible monthly snapshot, how likely is a recently active customer to place another delivered order within the next 90 days, and which customers should receive limited campaign capacity?
 
 ### Cohort and target
 
 - **Grain:** one row per customer-month snapshot, keyed by `customer_unique_id` and `snapshot_date`.
 - **Entry:** customers become eligible after their first delivered order.
 - **Positive event:** a subsequent delivered purchase in `[snapshot_date, snapshot_date + 90 days)`.
-- **Label encoding:** SQL `churned=0` means a second delivered purchase; `churned=1` means no delivered purchase in the horizon. The model's user-facing probability is inverted accordingly.
+- **Label encoding:** SQL `churned=0` means at least one subsequent delivered purchase in the forward window; `churned=1` means no delivered purchase in the horizon. The model's user-facing probability is inverted accordingly.
 - **Outcome completeness:** snapshots are included only when the full 90-day label window is observable.
 
-This is a **second-purchase propensity** problem, not conventional subscription churn. All eligible customer-month snapshots are retained, so a customer can re-enter the positive class after a previous no-purchase period.
+This is a **subsequent repeat-purchase propensity** problem, not strict second-purchase prediction or conventional subscription churn. Snapshots continue after prior repeat purchases, so a later snapshot can predict a third or subsequent delivered purchase. Only snapshots with at least one delivered order in the trailing 180-day feature window are retained.
 
 ### Point-in-time feature engineering
 
@@ -304,7 +304,7 @@ Candidates include Logistic Regression, Random Forest, Extra Trees, HistGradient
 
 - **Temporal design:** chronological train, validation, and final holdout periods with a 90-day purge between periods.
 - **Cross-validation:** expanding-window folds grouped by snapshot date; a date's rows remain together.
-- **Selection metric:** average precision / PR-AUC for the rare second-purchase event.
+- **Selection metric:** average precision / PR-AUC for the rare subsequent repeat-purchase event.
 - **Calibration:** Platt sigmoid fitted on purged out-of-fold predictions from training only.
 - **Threshold:** F2 selected on the separate validation period; the final test remains untouched.
 - **Generalization:** known-customer and unseen-customer holdout slices.
@@ -555,7 +555,7 @@ If you find this project useful or have suggestions, feel free to open an issue 
  
 ## Evaluation status and next experiment
 
-**Current status: research-only.** The frozen v6 second-purchase model reported holdout PR-AUC 0.01048 versus 0.01665 for the lifetime-frequency baseline. It did not pass the predefined campaign-capacity promotion gate. Do not describe this model as production-ready or claim that it beats the baseline.
+**Current status: research-only.** The frozen v6 repeat-purchase model reported holdout PR-AUC 0.01048 versus 0.01665 for the lifetime-frequency baseline. It did not pass the predefined campaign-capacity promotion gate. Do not describe this model as production-ready or claim that it beats the baseline.
 
 A training-only, purged temporal feature-ablation runner is available:
 
@@ -568,9 +568,14 @@ The ablation compares feature families with a lifetime-frequency control using t
 
 ## Model card and business interpretation
 
-See [Model Card](docs/MODEL_CARD.md) and [Next Model Experiments](docs/NEXT_MODEL_EXPERIMENTS.md). The business question is which first-time delivered customers to prioritize for a second-purchase retention contact within 90 days, subject to a fixed monthly contact capacity. Predictive ranking is not proof of incremental campaign impact; Olist has no randomized CRM treatment assignment.
+See [Model Card](docs/MODEL_CARD.md) and [Next Model Experiments](docs/NEXT_MODEL_EXPERIMENTS.md). The business question is which recently active customers to prioritize for a subsequent repeat-purchase retention contact within 90 days, subject to a fixed monthly contact capacity. Predictive ranking is not proof of incremental campaign impact; Olist has no randomized CRM treatment assignment.
 
 
 ## Reproducible experiment record
 
 See [Portfolio Experiment Report](docs/PORTFOLIO_EXPERIMENT_REPORT_2026-11.md) for the frozen v6 baseline comparison, holdout guardrails and the protocol for evaluating any future candidate on a genuinely new temporal holdout. The current model remains research-only; do not quote it as beating the lifetime-frequency baseline.
+
+
+### Target-definition clarification (v6)
+
+The predictive target is **subsequent repeat purchase**, not exclusively the customer's second purchase. The SQL creates monthly snapshots after the first delivered order and retains snapshots with delivered activity in the trailing 180 days. It labels any delivered order purchased in the next 90 days. Because snapshots continue after earlier repeat purchases, later rows can represent third-or-later purchase opportunities. See [Repeat-Purchase Methodology](docs/churn_methodology.md) and run `python -m scripts.audit_repeat_purchase_cohort` after rebuilding the SQL layer to validate the cohort and target independently.

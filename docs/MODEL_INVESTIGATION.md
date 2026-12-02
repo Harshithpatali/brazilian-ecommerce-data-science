@@ -19,7 +19,7 @@ Holdout ROC-AUC for the selected model is 0.5494. The positive event prevalence 
 3. **Generalization gap:** Random Forest leads lifetime frequency in temporal CV by about 0.00089 PR-AUC but trails it on holdout by about 0.00617. This is consistent with unstable weak signal, cohort drift, or model selection noise—not evidence that the holdout should be adjusted.
 4. **Very few chronological test cohorts:** the holdout covers four monthly cohorts. Report month-level variation and uncertainty; do not treat a single pooled number as stable performance.
 5. **Customer overlap:** the test contains both returning/previously observed and unseen customer identities. Report these cohorts separately and inspect their prevalence and ranking performance before deciding whether the use case should be known-customer CRM, new-customer activation, or both.
-6. **Target interpretation:** the event is a second delivered purchase within 90 days after a first delivered order. It is not generic churn, subscription cancellation, or customer lifetime value.
+6. **Target interpretation:** the event is any subsequent delivered purchase within 90 days of an eligible customer-month snapshot. Because snapshots continue after earlier repeat purchases, it is not limited to the second order. It is not subscription cancellation or customer lifetime value.
 
 ## Safe investigation sequence
 
@@ -27,7 +27,7 @@ Holdout ROC-AUC for the selected model is 0.5494. The positive event prevalence 
 - Add a training-only feature-ablation study: first-order profile only; recency/frequency only; transaction diversity only; delivery/review only; full features. Recompute every fold inside the temporal CV loop.
 - Compare a regularized logistic model, shallow boosted trees, and a frequency-only score using identical temporal folds. Keep all hyperparameter selection inside training folds.
 - Report fold-level and month-level PR-AUC, precision@K, recall@K, calibration, and confidence intervals. Use customer-cluster bootstrap where repeated snapshots create dependence.
-- Audit event construction and label observability: first delivered purchase definition, exact second delivered purchase timestamp, 90-day horizon, right-censoring at data end, and 90-day purge boundaries.
+- Audit event construction and label observability: first-delivered cohort entry, 180-day activity eligibility, any subsequent delivered purchase timestamp, 90-day horizon, label-window maturity, and 90-day purge boundaries.
 - Audit feature availability for each snapshot, especially review-answer timestamps and delivery completion. No feature may use an event after the snapshot.
 - Inspect performance by first-order month, customer tenure, order value bands, geography and known/unseen customer cohort. Treat subgroup results as diagnostics, not a new way to select the final test.
 - If a new model is selected, evaluate it once on a newly collected future period after the design and threshold are frozen.

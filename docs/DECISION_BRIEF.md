@@ -1,4 +1,4 @@
-# Decision Brief — Second-Purchase and Customer Retention Intelligence
+# Decision Brief — Repeat-Purchase and Customer Retention Intelligence
 
 ## Executive decision
 
@@ -7,14 +7,14 @@
 
 ## Business question
 
-Among customers who have completed a first delivered order, which customers may make a second delivered purchase within the next 90 days, and how could a retention team prioritize a limited contact capacity?
+At an eligible monthly snapshot, which recently active customers may make another delivered purchase within the next 90 days, and how could a retention team prioritize a limited contact capacity?
 
-This is a repeat-purchase propensity problem. It is not subscription churn and it is not causal uplift.
+This is a subsequent repeat-purchase propensity problem, not strict second-purchase prediction, subscription churn or causal uplift. Monthly snapshots continue after earlier repeat purchases, and only snapshots with delivered activity in the trailing 180-day feature window are included.
 
 ## Evidence available
 
 - The analytics platform contains 16 build stages, 20+ analytical tables/views and 7 dashboard pages (see the repository's architecture and dashboard documentation).
-- RFM segments, cohort retention and Kaplan–Meier time-to-second-purchase analysis provide descriptive views of customer value and repeat-purchase timing.
+- RFM segments, cohort retention and Kaplan–Meier time-to-second-purchase analysis provide descriptive views of customer value and first-repeat timing. The predictive model separately targets any subsequent delivered purchase after each eligible snapshot.
 - The v6 point-in-time model uses 57 features and purged chronological evaluation.
 - On the untouched chronological holdout, v6 PR-AUC was 0.01048 versus 0.01665 for lifetime frequency. The candidate also failed the 5%, 10% and 20% contact-capacity comparisons, so the pipeline correctly marks it research-only.
 

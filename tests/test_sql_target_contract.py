@@ -53,12 +53,13 @@ def test_history_features_are_restricted_to_orders_observable_before_snapshot():
 
 
 
-def test_v5_cohort_starts_after_first_delivered_order_to_predict_second_purchase():
+def test_monthly_cohort_is_subsequent_repeat_purchase_not_second_purchase_only():
     sql = SQL_PATH.read_text(encoding="utf-8")
     assert "CREATE TABLE ml.first_delivered_orders AS" in sql
     assert "WHERE delivered_order_number = 1" in sql
-    assert "second_delivered" not in sql
     assert "after the first delivered order" in sql.lower()
+    assert "not a strict second-purchase" in sql.lower()
+    assert "WHERE f.orders_180d > 0" in sql
 
 
 
@@ -88,3 +89,13 @@ def test_recent_basket_and_payment_features_use_only_pre_snapshot_delivered_orde
     assert "d.order_delivered_customer_date < s.snapshot_date" in profile
     assert "avg_payment_installments_180d" in profile
     assert "credit_card_order_share_180d" in profile
+
+
+def test_audit_script_checks_prior_repeat_snapshots_and_independent_target():
+    audit_path = Path(__file__).resolve().parents[1] / "scripts" / "audit_repeat_purchase_cohort.py"
+    audit = audit_path.read_text(encoding="utf-8")
+    assert "prior_delivered_orders > 1" in audit
+    assert "first_future_purchase_timestamp" in audit
+    assert "target_mismatches" in audit
+    assert "first_order_selection_mismatches" in audit
+    assert "incomplete_label_windows" in audit

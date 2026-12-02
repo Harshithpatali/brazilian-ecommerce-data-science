@@ -190,7 +190,7 @@ def make_date_grouped_splits(
                     if len(np.unique(labels[validation_idx])) != 2:
                         valid_candidate = False
                         break
-                    # SQL churned=0 is the second-purchase event. Reject folds
+                    # SQL churned=0 is the subsequent repeat-purchase event. Reject folds
                     # whose minority-event support is too small for meaningful AP.
                     if int((labels[fit_idx] == 0).sum()) < min_train_repeat_events:
                         valid_candidate = False
@@ -694,7 +694,7 @@ def main() -> None:
                 "model_family": name,
                 "cv": "expanding_window_grouped_by_snapshot_date",
                 "cv_folds": len(folds),
-                "selection_metric": "cv_average_precision_for_second_purchase_within_90_days_against_rfm_baselines_against_RFM_baselines",
+                "selection_metric": "cv_average_precision_for_repeat_purchase_within_90_days_against_rfm_baselines",
                 "model_version": MODEL_VERSION,
             })
             mlflow.log_params({
@@ -1037,7 +1037,7 @@ def main() -> None:
         "tracking_uri": get_tracking_uri(),
         "selected_model": selected_name,
         "promotion_gate": promotion_gate,
-        "selection_metric": "cv_average_precision_for_second_purchase_within_90_days_against_rfm_baselines",
+        "selection_metric": "cv_average_precision_for_repeat_purchase_within_90_days_against_rfm_baselines",
         "calibration": {
             "method": "Platt sigmoid",
             "fit_source": "purged out-of-fold predictions from training partition only",
@@ -1049,14 +1049,14 @@ def main() -> None:
         "threshold_beta": 2.0,
         "best_params": selected_search.best_params_,
         "threshold": threshold,
-        "threshold_selection": "maximum F2 for second_purchase_within_90_days on separate validation period",
+        "threshold_selection": "maximum F2 for subsequent_repeat_purchase_within_90_days on separate validation period",
         "repeat_purchase_probability_threshold": repeat_threshold,
-        "evaluation_positive_class": "second_purchase_within_90_days (SQL churned=0)",
+        "evaluation_positive_class": "subsequent_repeat_purchase_within_90_days (SQL churned=0)",
         "threshold_validation_metrics": validation_threshold_metrics,
         "target_definition": (
             "1 when no eventually-delivered order has a purchase timestamp in "
             "[snapshot_date, snapshot_date + 90 days); otherwise 0. The positive "
-            "event is the customer's second delivered purchase after cohort entry."
+            "event is any subsequent delivered purchase after the customer-month snapshot; monthly snapshots can occur after earlier repeat purchases."
         ),
         "feature_columns": FEATURE_COLS,
         "feature_availability": {
@@ -1185,10 +1185,10 @@ def main() -> None:
             calibrated_model, artifact_path="best_churn_model", input_example=X_train.head(3)
         )
 
-    print("Target distribution (1 = no second purchase; 0 = second purchase within 90 days):")
+    print("Target distribution (1 = no subsequent delivered purchase; 0 = subsequent repeat purchase within 90 days):")
     print(y.value_counts(normalize=True).sort_index().to_string())
     print("Periods:", json.dumps(periods, indent=2))
-    print("CV model comparison (PR-AUC for second purchase within 90 days):")
+    print("CV model comparison (PR-AUC for subsequent repeat purchase within 90 days):")
     print(comparison.to_string(index=False))
     print("Selected model:", selected_name)
     print("Feature importance:", feature_importance.head(20).to_dict(orient="records"))

@@ -10,7 +10,7 @@ def is_churned_in_forward_window(
     future_delivered_purchase_timestamps: Iterable[str | pd.Timestamp],
     horizon_days: int = 90,
 ) -> int:
-    """Reference contract for the SQL half-open forward prediction window."""
+    """Return 0 when any subsequent delivered purchase occurs in the half-open forward window; otherwise return 1. This is repeat-purchase, not strict second-purchase, semantics."""
     if horizon_days <= 0:
         raise ValueError("horizon_days must be positive.")
     snapshot = pd.Timestamp(snapshot_date)

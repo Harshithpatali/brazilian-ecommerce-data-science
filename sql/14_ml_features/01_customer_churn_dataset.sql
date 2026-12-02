@@ -111,7 +111,7 @@ CREATE INDEX idx_ml_order_behavior_customer_purchase
     ON ml.order_behavior (customer_unique_id, order_purchase_timestamp);
 ANALYZE ml.order_behavior;
 
-/* First delivered order establishes the second-purchase prediction cohort. */
+/* First delivered order establishes the repeat-purchase cohort anchor. */
 CREATE TABLE ml.first_delivered_orders AS
 SELECT customer_unique_id, order_id AS first_order_id,
        order_delivered_customer_date AS first_delivery_timestamp
@@ -158,9 +158,11 @@ CREATE INDEX idx_ml_customer_month
     ON ml.customer_monthly_activity (customer_unique_id, activity_month);
 ANALYZE ml.customer_monthly_activity;
 
-/* Begin after the first delivered order. This is a second-purchase propensity
-   cohort: a customer becomes eligible after their first order is delivered.
-   Only dates with a fully observed 90-day forward label window are materialized. */
+/* Begin monthly snapshots after the first delivered order. This is a
+   subsequent repeat-purchase propensity cohort, not a strict second-purchase
+   cohort: later snapshots can occur after prior repeat purchases. The final
+   feature join retains only snapshots with delivered activity in the trailing
+   180 days, and only fully observed 90-day forward label windows are kept. */
 CREATE TABLE ml.customer_snapshot_calendar AS
 WITH observation_end AS (
     SELECT MAX(order_purchase_timestamp) AS max_observed_purchase_timestamp
@@ -190,7 +192,7 @@ CREATE INDEX idx_ml_snapshot_date
     ON ml.customer_snapshot_calendar (snapshot_date);
 ANALYZE ml.customer_snapshot_calendar;
 
-/* Point-in-time features and order-timestamp-based forward target. */
+/* Point-in-time features and any-subsequent-delivered-purchase forward target. */
 CREATE TABLE ml.customer_churn_dataset AS
 SELECT
     s.customer_unique_id,
