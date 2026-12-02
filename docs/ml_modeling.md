@@ -12,16 +12,15 @@ is \`1 - churned\`.
 
 ## Candidate models
 
-1. Logistic Regression — interpretable linear candidate with balanced class weights.
-2. HistGradientBoosting — nonlinear boosted-tree candidate for tabular data.
-3. Random Forest — class-balanced bagged-tree candidate.
-
-They compete against three point-in-time univariate RFM scorers:
-recency-only, recent-order-frequency-only and lifetime-order-frequency-only.
-All six candidates use the same purged temporal-CV folds and average-precision
-scorer. A complex model is selected only when it improves on the simple
-behavioral rankings during cross-validation. Validation and final-test scores
-are not used to choose the model family or hyperparameters.
+Candidate families include regularized Logistic Regression, HistGradientBoosting,
+Random Forest, Extra Trees, and optional XGBoost, CatBoost and LightGBM when the
+dependencies are installed. They compete against three point-in-time univariate
+RFM scorers: recency-only, recent-order-frequency-only and
+lifetime-order-frequency-only. All candidate pipelines use the same purged
+temporal-CV folds and average-precision scorer. A complex model is selected only
+when it improves on the simple behavioural rankings during cross-validation.
+Validation and final-test scores are not used to choose the model family or
+hyperparameters.
 
 ## Data population
 
