@@ -1,8 +1,8 @@
-# Interview Guide — Brazilian E-Commerce Second-Purchase Intelligence
+# Interview Guide — Brazilian E-Commerce Repeat-Purchase Intelligence
 
 ## 60-second project pitch
 
-I built a point-in-time customer intelligence pipeline on the Brazilian Olist e-commerce dataset. The business problem is to identify customers likely to make a second delivered purchase within the next 90 days, so a retention or CRM team can prioritize limited campaign capacity.
+I built a point-in-time customer intelligence pipeline on the Brazilian Olist e-commerce dataset. The business problem is to rank recently active customers by the likelihood of a subsequent delivered purchase within the next 90 days, so a retention or CRM team can prioritize limited campaign capacity.
 
 The pipeline creates monthly customer snapshots, constructs features only from information observable before each snapshot, and trains interpretable and tree-based classifiers. It evaluates models with purged chronological validation rather than random splitting, compares them with recency/frequency baselines, calibrates probabilities using out-of-fold training predictions, and reports both ranking quality and top-K campaign outcomes. A Streamlit dashboard exposes model diagnostics and ranked historical prospects.
 
@@ -10,15 +10,15 @@ A key engineering decision: a strong cross-validation score is not enough. A can
 
 ## Business framing
 
-- Decision: Which customers should receive a limited retention or second-purchase campaign?
-- Eligible population: Customers after their first delivered order.
-- Positive event: A second delivered purchase in [snapshot_date, snapshot_date + 90 days).
+- Decision: Which recently active customers should receive a limited retention contact?
+- Eligible population: Customers after their first delivered order, with at least one delivered order in the trailing 180-day feature window at each snapshot.
+- Positive event: Any subsequent delivered purchase in [snapshot_date, snapshot_date + 90 days); later snapshots can predict third-or-later purchases.
 - Observation unit: One customer per monthly snapshot.
 - Primary metric: Average precision / PR-AUC, because repeat purchase is a rare event.
 - Operational metrics: Precision, recall, and lift at 5%, 10%, and 20% contact capacity, ranked within each monthly cohort.
 - Guardrail: Compare against lifetime-frequency and other simple RFM baselines.
 
-This is a second-purchase propensity task, not a conventional subscription churn model. SQL field churned=0 represents the positive repeat-purchase event.
+This is a subsequent repeat-purchase propensity task, not a strict second-purchase or conventional subscription churn model. SQL field churned=0 represents the positive repeat-purchase event.
 
 ## Architecture
 

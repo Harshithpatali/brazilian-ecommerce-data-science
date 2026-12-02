@@ -19,7 +19,7 @@ Build RFM segmentation and cohort retention.
 Use Python on analysis-ready SQL outputs. Report hypotheses, effect sizes and uncertainty.
 
 ## Phase 7 — Machine learning
-Replace the baseline one-time/repeat proxy with a point-in-time future-window churn label, then train and compare models.
+Define and audit a point-in-time subsequent repeat-purchase target, then train and compare models against recency/frequency baselines. The SQL field name `churned` is retained for compatibility.
 
 ## Phase 8 — Product
 Generate dashboard datasets and run Streamlit.

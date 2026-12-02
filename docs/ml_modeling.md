@@ -1,9 +1,10 @@
-# Second-Purchase Propensity — Model Training and Evaluation
+# Repeat-Purchase Propensity — Model Training and Evaluation
 
 ## Problem definition
 
-After a customer's first delivered order, predict whether a second delivered
-purchase will occur in the 90 days after each eligible monthly snapshot.
+At each eligible monthly snapshot, predict whether any subsequent delivered
+purchase will occur in the next 90 days. Monthly snapshots continue after
+prior repeat purchases, so later rows can represent third-or-later purchases.
 
 The source SQL target is \`churned\`: 0 means second delivered purchase within
 90 days; 1 means no such purchase. The modeling and reporting positive class
@@ -31,9 +32,9 @@ second-purchase events (0.752%). These are source/cohort audit counts, not a
 substitute for final pipeline or holdout metrics.
 
 The training pipeline fails fast when it receives fewer than 300,000 rows,
-70,000 unique customers or 2,000 positive second-purchase events. This
+70,000 unique customers or 2,000 positive repeat-purchase events. This
 prevents the earlier, much smaller third-or-later-purchase cohort from being
-mistaken for the second-purchase training population.
+mistaken for the intended repeat-purchase training population.
 
 ## Temporal model selection
 
@@ -43,14 +44,14 @@ mistaken for the second-purchase training population.
   between adjacent periods.
 - Expanding-window cross-validation uses 90-day purging so no training
   label window overlaps its fold's validation block.
-- GridSearchCV scores \`P(second purchase within 90 days)\` using average
+- GridSearchCV scores \`P(subsequent repeat purchase within 90 days)\` using average
   precision (PR-AUC).
 - Prior-probability, recency-only, recent-order-frequency-only and
   lifetime-order-frequency-only baselines are scored on the same final holdout.
 
 ## First-order customer and transaction signals
 
-The 49-feature contract supplements purchase-frequency history with
+The 57-feature contract supplements purchase-frequency history with
 first-order basket gross value, item/product/category/seller counts, freight
 share, payment type and installments, approval lag, delivery duration and
 delay, and the first-order review score. The rolling 180-day window also
@@ -77,7 +78,7 @@ weak ranking power.
 ## Campaign-capacity evaluation
 
 For each monthly test cohort, customers are ranked by calibrated
-second-purchase probability. The evaluation reports:
+repeat-purchase probability. The evaluation reports:
 - Precision@K and recall@K at top 5%, 10% and 20% monthly contact capacity;
 - number of customers contacted and repeat purchases captured;
 - lift over the cohort's observed repeat-purchase prevalence;
@@ -85,7 +86,7 @@ second-purchase probability. The evaluation reports:
   frequency and lifetime frequency baselines.
 
 These metrics answer the practical question: *given a fixed monthly outreach
-budget, how many future second purchases occur among the customers selected?*
+budget, how many subsequent repeat purchases occur among the customers selected?*
 They are offline ranking estimates, not incremental lift caused by a campaign.
 
 ## Generalization and uncertainty
@@ -100,7 +101,7 @@ They are offline ranking estimates, not incremental lift caused by a campaign.
 
 ## Output artifacts
 
-The v5 pipeline writes:
+The v6 pipeline writes:
 - \`models/best_churn_model.joblib\` — selected Platt-calibrated model wrapper;
 - \`models/model_comparison.csv\` — temporal-CV PR-AUC and parameters;
 - \`models/model_metadata.json\` — cohort definition, partitions, calibration,
