@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+from research.original_olist_benchmarks.run_benchmarks import (
+    build_repeat_dataset,
+    purged_split,
+    top_k,
+)
+
+
+def test_purged_split_has_full_forward_label_embargo() -> None:
+    frame = pd.DataFrame({"timestamp": pd.date_range("2016-10-01", periods=100, freq="7D")})
+    train, val, test, meta = purged_split(frame, "timestamp")
+    dates = frame["timestamp"]
+    h = pd.Timedelta(days=90)
+    assert dates.iloc[train].max() + h <= dates.iloc[val].min()
+    assert dates.iloc[val].max() + h <= dates.iloc[test].min()
+    assert meta["embargo_days"] == 90
+
+
+def test_top_k_metrics_counts_events_and_lift() -> None:
+    y = np.asarray([1, 0, 1, 0, 0, 0, 0, 0, 0, 0])
+    scores = np.asarray([.99, .95, .90, .85, .80, .70, .60, .50, .40, .30])
+    result = top_k(y, scores)
+    top10 = next(row for row in result if row["fraction"] == .10)
+    assert top10["selected"] == 1
+    assert top10["events_captured"] == 1
+    assert top10["precision"] == 1.0
+
+
+def test_repeat_dataset_uses_valid_next_order_after_first_delivery() -> None:
+    df = pd.DataFrame([
+        ["a","a-first","delivered","2018-01-01","2018-01-05"],
+        ["a","a-before-delivery","delivered","2018-01-03","2018-01-04"],
+        ["a","a-next","processing","2018-01-25",None],
+        ["b","b-first","delivered","2018-01-02","2018-01-06"],
+        ["b","b-cancelled","canceled","2018-01-20",None],
+    ], columns=["customer_unique_id","order_id","order_status","order_purchase_timestamp","order_delivered_customer_date"])
+    df["order_purchase_timestamp"] = pd.to_datetime(df["order_purchase_timestamp"])
+    df["order_delivered_customer_date"] = pd.to_datetime(df["order_delivered_customer_date"])
+    # A long source end gives both first orders a complete 90-day follow-up window.
+    later = pd.DataFrame([{
+        "customer_unique_id":"c","order_id":"later-end","order_status":"delivered",
+        "order_purchase_timestamp":pd.Timestamp("2018-07-01"),
+        "order_delivered_customer_date":pd.Timestamp("2018-07-05"),
+    }])
+    base_cols = df.columns
+    df = pd.concat([df,later],ignore_index=True)
+    result = build_repeat_dataset(df)
+    labels = dict(zip(result["customer_unique_id"],result["repeat_target"]))
+    assert labels["a"] == 1
+    assert labels["b"] == 0
