@@ -87,7 +87,7 @@ def test_repeat_dataset_preserves_labels_when_delivery_timestamps_tie() -> None:
         if i % 2 == 0:
             rows.append([
                 customer, f"{customer}-repeat", "processing",
-                pd.Timestamp("2018-02-01") + pd.Timedelta(days=i),
+                pd.Timestamp("2018-02-01") + pd.Timedelta(i, unit="D"),
                 pd.NaT,
             ])
 
