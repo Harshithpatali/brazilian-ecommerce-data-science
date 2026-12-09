@@ -16,9 +16,9 @@ def test_chronological_split_is_ordered_and_purged() -> None:
     values = dates.dt.normalize()
     validation_start = pd.Timestamp(periods["validation_start"])
     test_start = pd.Timestamp(periods["test_start"])
-    assert values.iloc[train].max() + pd.Timedelta(days=90) <= validation_start
+    assert values.iloc[train].max() + pd.Timedelta(90, unit="D") <= validation_start
     assert values.iloc[validation].min() >= validation_start
-    assert values.iloc[validation].max() + pd.Timedelta(days=90) <= test_start
+    assert values.iloc[validation].max() + pd.Timedelta(90, unit="D") <= test_start
     assert values.iloc[test].min() == test_start
 
 
