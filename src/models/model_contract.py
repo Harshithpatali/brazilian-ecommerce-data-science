@@ -63,17 +63,28 @@ def validate_model_metadata(metadata: dict[str, Any]) -> list[str]:
         errors.append("feature_columns do not match the application's feature contract.")
 
     expected_cohort = (
-        "Eligible after at least one delivered order; predict the second delivered "
-        "purchase within the next 90 days."
+        "Eligible after first delivered order; retain monthly snapshots only with at "
+        "least one delivered order in the trailing 180-day feature window; predict "
+        "any subsequent delivered purchase within the next 90 days, not only the second order."
     )
     if metadata.get("cohort_definition") != expected_cohort:
-        errors.append("cohort_definition must describe first-order customers and second-purchase prediction.")
-
-    if metadata.get("evaluation_positive_class") != "second_purchase_within_90_days (SQL churned=0)":
-        errors.append("evaluation_positive_class must identify second purchase within 90 days.")
-
-    if metadata.get("threshold_selection") != "maximum F2 for second_purchase_within_90_days on separate validation period":
-        errors.append("threshold_selection must use validation F2 for second-purchase propensity.")
+        errors.append(
+            "cohort_definition must describe first-order entry, trailing-180-day activity, "
+            "and any subsequent delivered purchase within 90 days."
+        )
+    if metadata.get("evaluation_positive_class") != (
+        "subsequent_repeat_purchase_within_90_days (SQL churned=0)"
+    ):
+        errors.append(
+            "evaluation_positive_class must identify any subsequent delivered purchase "
+            "within 90 days (SQL churned=0)."
+        )
+    if metadata.get("threshold_selection") != (
+        "maximum F2 for subsequent_repeat_purchase_within_90_days on separate validation period"
+    ):
+        errors.append(
+            "threshold_selection must use validation F2 for subsequent repeat-purchase propensity."
+        )
 
     calibration = metadata.get("calibration")
     if not isinstance(calibration, dict):
