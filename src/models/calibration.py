@@ -65,8 +65,9 @@ def fit_platt_calibrator(
         raise ValueError("calibration targets must contain both classes.")
 
     calibrator = LogisticRegression(
-        C=1.0,
-        solver="lbfgs",
+        alpha=1.0,
+        l1_ratio=0.0,
+        solver="auto",
         max_iter=2000,
         class_weight=None,
         random_state=42,
