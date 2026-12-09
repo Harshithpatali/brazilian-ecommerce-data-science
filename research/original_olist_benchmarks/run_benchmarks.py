@@ -3,8 +3,13 @@ from __future__ import annotations
 import json
 import math
 import time
+import sys
 from pathlib import Path
 from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 import numpy as np
 import pandas as pd
@@ -34,7 +39,6 @@ try:
 except ImportError:
     LGBMClassifier = None
 
-ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "reports" / "original_olist_benchmarks"
 SEED = 42
 HORIZON_DAYS = 90
