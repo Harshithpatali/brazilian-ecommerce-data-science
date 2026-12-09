@@ -1,12 +1,12 @@
 # Advanced Customer Science Extensions
 
 ## Status and scope
-This commit adds reusable methods and an additional Streamlit page. It does not claim that database-dependent models have been fitted or that Olist contains randomized campaign exposure. The existing SQL pipeline, Kaplan-Meier view and 90-day model remain intact.
+This commit adds reusable methods and an additional Streamlit page. It does not claim that database-dependent models have been fitted or that Olist contains randomized campaign exposure. The existing SQL pipeline, Kaplan-Meier view and 90-day subsequent repeat-purchase model remain intact. The monthly propensity target is not limited to the second order; the optional first-order-only target below is a separate research task.
 
 ## BG/NBD and Gamma-Gamma
 Install the optional lifetimes package and prepare delivered-order transactions with customer_unique_id, date and monetary_value. Fit BG/NBD on a calibration window, then compare predictions with observed purchases by frequency bucket in a later holdout. Gamma-Gamma is fitted only on repeaters; report their count and parameter instability. Sparse repeat history is a limitation, not a reason to suppress the result.
 
-## First-order 180-day prediction
+## Separate first-order 180-day prediction task
 Run sql/17_advanced_customer_science/01_first_order_180d_target.sql after the existing SQL build. The view uses stable customer identity, first delivered-order features and a fully observable 180-day outcome window. Build a separate logistic/boosting benchmark, evaluate PR-AUC relative to prevalence, calibration and top-decile lift. Never mix post-index orders or reviews into predictors. Preserve the existing monthly 90-day model as a separate task.
 
 ## Survival
