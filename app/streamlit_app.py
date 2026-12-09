@@ -32,15 +32,16 @@ inject_theme()
 
 
 def home() -> None:
-    # Make the Control Tower the actual landing page, not a secondary page.
-    growth_control_tower.render()
+    # Lead with grounded customer and marketplace analytics. The research
+    # control tower remains available as a clearly separated secondary page.
+    customers.render()
 
 
 pages = {
     "Dashboard": [
-        st.Page(home, title="Home", url_path="streamlit_app", icon="🏠"),
+        st.Page(home, title="Customer Intelligence", url_path="streamlit_app", icon="👥"),
         st.Page(executive.render, title="Executive Overview", url_path="executive", icon="📊"),
-        st.Page(customers.render, title="Customer Intelligence", url_path="customers", icon="👥"),
+        st.Page(customers.render, title="Customer Intelligence (details)", url_path="customers", icon="👥"),
         st.Page(decision_lab.render, title="Decision Lab", url_path="decision-lab", icon="🧪"),
         st.Page(advanced_decision_science.render, title="Advanced Decision Science", url_path="advanced-decision-science", icon="🧠"),
         st.Page(retention.render, title="Cohort & Retention", url_path="retention", icon="🔁"),
