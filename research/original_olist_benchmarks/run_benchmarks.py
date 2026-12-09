@@ -818,7 +818,7 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
                 "roc_auc":"roc_auc",
                 "recall_at_10pct":recall10_scorer,
                 "precision_at_10pct":lambda estimator, X, y: (
-                    1.0 if not np.any(y) else
+                    0.0 if not np.any(y) else
                     float(np.asarray(y)[np.argsort(
                         -estimator.predict_proba(X)[:,1], kind="stable"
                     )[:max(1,int(math.ceil(.10*len(y))))]].mean())
@@ -866,16 +866,19 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
 
     # Simple, approval-time baselines isolate the value of the full feature set.
     def fit_baseline(feature_cols: list[str]) -> np.ndarray:
-        baseline_pre = ColumnTransformer([
-            ("numeric", Pipeline([
+        transformers = []
+        numeric_cols = [col for col in feature_cols if col != "customer_state"]
+        if numeric_cols:
+            transformers.append(("numeric", Pipeline([
                 ("imputer", SimpleImputer(strategy="median")),
                 ("log", FunctionTransformer(np.log1p, feature_names_out="one-to-one")),
                 ("scale", StandardScaler()),
-            ]), [col for col in feature_cols if col != "customer_state"]),
-            ("state", OneHotEncoder(
+            ]), numeric_cols))
+        if "customer_state" in feature_cols:
+            transformers.append(("state", OneHotEncoder(
                 handle_unknown="infrequent_if_exist", min_frequency=100
-            ), [col for col in feature_cols if col == "customer_state"]),
-        ], sparse_threshold=0.0)
+            ), ["customer_state"]))
+        baseline_pre = ColumnTransformer(transformers, sparse_threshold=0.0)
         baseline = Pipeline([
             ("pre", baseline_pre),
             ("clf", LogisticRegression(max_iter=1000, random_state=SEED)),
