@@ -741,7 +741,7 @@ def calibration_diagnostics(
     scores = np.clip(np.asarray(scores, dtype=float), 0.0, 1.0)
     if len(y) != len(scores) or len(y) == 0:
         raise ValueError("Calibration inputs must be non-empty and aligned.")
-    slope_model = LogisticRegression(C=1e6, solver="lbfgs", max_iter=2000)
+    slope_model = LogisticRegression(alpha=1e-6, l1_ratio=0.0, solver="auto", max_iter=2000)
     slope_model.fit(_logit_scores(scores), y)
     frame = pd.DataFrame({"observed": y, "predicted": scores})
     frame["bin"] = pd.qcut(
