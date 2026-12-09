@@ -16,7 +16,7 @@ def is_churned_in_forward_window(
     snapshot = pd.Timestamp(snapshot_date)
     if pd.isna(snapshot):
         raise ValueError("snapshot_date must be valid.")
-    end = snapshot + pd.Timedelta(days=horizon_days)
+    end = snapshot + pd.Timedelta(horizon_days, unit="D")
     for value in future_delivered_purchase_timestamps:
         if value is None or pd.isna(value):
             continue
