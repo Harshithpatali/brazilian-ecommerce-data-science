@@ -1007,14 +1007,14 @@ def main() -> None:
         y_test,
         test_pred_churn,
         labels=[0, 1],
-        target_names=["second_purchase_within_90_days", "no_purchase_within_90_days"],
+        target_names=["subsequent_repeat_purchase_within_90_days", "no_subsequent_repeat_purchase_within_90_days"],
         output_dict=True,
         zero_division=0,
     ), indent=2), encoding="utf-8")
 
     matrix_path = MODEL_DIR / "test_confusion_matrix.json"
     matrix_path.write_text(json.dumps({
-        "labels": ["second_purchase_within_90_days", "no_purchase_within_90_days"],
+        "labels": ["subsequent_repeat_purchase_within_90_days", "no_subsequent_repeat_purchase_within_90_days"],
         "matrix": confusion_matrix(y_test, test_pred_churn, labels=[0, 1]).tolist(),
         "threshold": threshold,
     }, indent=2), encoding="utf-8")
@@ -1030,8 +1030,9 @@ def main() -> None:
         "pipeline_status": "ready" if promotion_gate["production_eligible"] else "research_only",
         "model_version": MODEL_VERSION,
         "cohort_definition": (
-            "Eligible after at least one delivered order; predict the second "
-            "delivered purchase within the next 90 days."
+            "Eligible after first delivered order; retain monthly snapshots only with at "
+            "least one delivered order in the trailing 180-day feature window; predict "
+            "any subsequent delivered purchase within the next 90 days, not only the second order."
         ),
         "experiment_name": experiment,
         "tracking_uri": get_tracking_uri(),
@@ -1148,10 +1149,10 @@ def main() -> None:
     with mlflow.start_run(run_name="final_selected_model_holdout"):
         mlflow.log_params({
             "selected_model": selected_name,
-            "selection_metric": "cv_average_precision_for_second_purchase_within_90_days_against_rfm_baselines",
+            "selection_metric": "cv_average_precision_for_subsequent_repeat_purchase_within_90_days_against_rfm_baselines",
             "model_version": MODEL_VERSION,
             "threshold": threshold,
-            "threshold_selection": "maximum validation F2 for second_purchase_within_90_days",
+            "threshold_selection": "maximum validation F2 for subsequent_repeat_purchase_within_90_days",
             "threshold_beta": 2.0,
             "calibration_method": "Platt sigmoid fitted on purged OOF training predictions",
             "test_start": periods["test_start"],
