@@ -913,6 +913,30 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         "selected_model": calibration_diagnostics(y_test, model_scores),
         "promised_days_plus_customer_state_baseline": calibration_diagnostics(y_test, baseline_scores),
     }
+    monthly_test = []
+    test_month_frame = test[["order_purchase_timestamp", "late_target"]].copy()
+    test_month_frame["month"] = test_month_frame["order_purchase_timestamp"].dt.to_period("M").astype(str)
+    test_month_frame["model_score"] = model_scores
+    test_month_frame["baseline_score"] = baseline_scores
+    for month, group in test_month_frame.groupby("month", sort=True):
+        month_y = group["late_target"].to_numpy(dtype=int)
+        month_row = {
+            "month": month,
+            "rows": int(len(group)),
+            "late_events": int(month_y.sum()),
+            "late_rate": float(month_y.mean()),
+        }
+        if len(np.unique(month_y)) == 2:
+            month_row["selected_model"] = metrics(
+                month_y, group["model_score"].to_numpy()
+            )
+            month_row["promised_days_plus_customer_state_baseline"] = metrics(
+                month_y, group["baseline_score"].to_numpy()
+            )
+        else:
+            month_row["selected_model"] = None
+            month_row["promised_days_plus_customer_state_baseline"] = None
+        monthly_test.append(month_row)
 
     return safe_json({
         "selected_model":selected,
@@ -944,6 +968,7 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         ],
         "test_metrics":test_result,
         "test_calibration":calibration,
+        "test_monthly_stability":monthly_test,
         "paired_bootstrap_vs_baseline":{
             **pair_ci,
             "method":"paired IID row bootstrap; does not account for within-month temporal clustering",
