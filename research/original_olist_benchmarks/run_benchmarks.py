@@ -713,8 +713,15 @@ def validate_external_late_frame(
     )
     for column in ("order_delivered_customer_date", "order_estimated_delivery_date"):
         checked[column] = pd.to_datetime(checked[column], errors="coerce")
-    if checked[list(required)].isna().any().any():
-        raise ValueError("External evaluation rows contain missing required fields.")
+    date_fields = [
+        "order_purchase_timestamp",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date",
+    ]
+    if checked[date_fields].isna().any().any():
+        raise ValueError("External evaluation rows contain missing timestamps.")
+    if "order_status" in checked and not checked["order_status"].eq("delivered").all():
+        raise ValueError("External evaluation accepts delivered orders only.")
     cutoff = pd.Timestamp(minimum_purchase_timestamp)
     if checked["order_purchase_timestamp"].min() < cutoff:
         raise ValueError(
@@ -996,7 +1003,7 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         "promised_days_plus_customer_state_baseline":metrics(y_test,baseline_scores),
         "prevalence_only_baseline":prior_metrics,
     }
-    pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores,baseline_scores)
+    pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores_raw,baseline_scores)
     calibration = {
         "calibration_method": platt_parameters,
         "calibration_partition": {
