@@ -7,7 +7,7 @@ from src.features.churn_target import is_churned_in_forward_window
 def test_subsequent_delivered_purchase_inside_90_day_window_is_repeat_event():
     snapshot = pd.Timestamp("2018-01-01")
     assert is_churned_in_forward_window(
-        snapshot, [snapshot + pd.Timedelta(days=89, hours=23)]
+        snapshot, [snapshot + pd.Timedelta(89, unit="D") + pd.Timedelta(23, unit="h")]
     ) == 0
 
 
