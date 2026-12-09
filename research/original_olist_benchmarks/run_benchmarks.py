@@ -674,7 +674,7 @@ def fit_platt_calibrator(y: np.ndarray, scores: np.ndarray) -> dict[str, Any]:
     y = np.asarray(y, dtype=int)
     if len(y) != len(scores) or len(y) == 0 or len(np.unique(y)) != 2:
         raise ValueError("Platt calibration requires aligned rows and both target classes.")
-    calibrator = LogisticRegression(C=1e6, solver="lbfgs", max_iter=2000)
+    calibrator = LogisticRegression(alpha=1e-6, l1_ratio=0.0, solver="auto", max_iter=2000)
     calibrator.fit(_logit_scores(scores), y)
     return {
         "method": "Platt scaling on base-model log-odds",
