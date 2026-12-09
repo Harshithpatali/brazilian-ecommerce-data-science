@@ -10,9 +10,9 @@ def valid_metadata():
         "promotion_gate": {"production_eligible": True},
         "model_version": MODEL_VERSION,
         "feature_columns": FEATURE_COLS,
-        "cohort_definition": "Eligible after at least one delivered order; predict the second delivered purchase within the next 90 days.",
-        "evaluation_positive_class": "second_purchase_within_90_days (SQL churned=0)",
-        "threshold_selection": "maximum F2 for second_purchase_within_90_days on separate validation period",
+        "cohort_definition": "Eligible after first delivered order; retain monthly snapshots only with at least one delivered order in the trailing 180-day feature window; predict any subsequent delivered purchase within the next 90 days, not only the second order.",
+        "evaluation_positive_class": "subsequent_repeat_purchase_within_90_days (SQL churned=0)",
+        "threshold_selection": "maximum F2 for subsequent_repeat_purchase_within_90_days on separate validation period",
         "calibration": {
             "method": "Platt sigmoid",
             "fit_source": "purged out-of-fold predictions from training partition only",
@@ -103,6 +103,22 @@ def valid_metadata():
 
 def test_valid_model_metadata_passes_contract():
     assert validate_model_metadata(valid_metadata()) == []
+
+
+def test_legacy_second_purchase_metadata_is_rejected():
+    metadata = valid_metadata()
+    metadata["cohort_definition"] = (
+        "Eligible after at least one delivered order; predict the second delivered "
+        "purchase within the next 90 days."
+    )
+    metadata["evaluation_positive_class"] = "second_purchase_within_90_days (SQL churned=0)"
+    metadata["threshold_selection"] = (
+        "maximum F2 for second_purchase_within_90_days on separate validation period"
+    )
+    errors = validate_model_metadata(metadata)
+    assert any("cohort_definition" in error for error in errors)
+    assert any("evaluation_positive_class" in error for error in errors)
+    assert any("threshold_selection" in error for error in errors)
 
 
 def test_stale_model_version_is_rejected():
