@@ -55,6 +55,44 @@ def test_repeat_dataset_uses_valid_next_order_after_first_delivery() -> None:
     assert labels["b"] == 0
 
 
+def test_repeat_dataset_preserves_labels_when_delivery_timestamps_tie() -> None:
+    rows = []
+    for i in reversed(range(10)):
+        customer = f"customer-{i:02d}"
+        rows.append([
+            customer, f"{customer}-first", "delivered",
+            pd.Timestamp("2018-01-01") + pd.Timedelta(days=i),
+            pd.Timestamp("2018-01-20"),
+        ])
+        if i % 2 == 0:
+            rows.append([
+                customer, f"{customer}-repeat", "processing",
+                pd.Timestamp("2018-02-01") + pd.Timedelta(days=i),
+                pd.NaT,
+            ])
+
+    # Extend the source window beyond 90 days without adding another eligible
+    # first-order observation.
+    rows.append([
+        "source-end", "source-end-order", "delivered",
+        pd.Timestamp("2018-07-01"), pd.Timestamp("2018-07-05"),
+    ])
+    frame = pd.DataFrame(
+        rows,
+        columns=[
+            "customer_unique_id", "order_id", "order_status",
+            "order_purchase_timestamp", "order_delivered_customer_date",
+        ],
+    )
+
+    result = build_repeat_dataset(frame)
+    labels = result.set_index("customer_unique_id")["repeat_target"].to_dict()
+
+    assert len(result.loc[result["prediction_timestamp"].eq(pd.Timestamp("2018-01-20"))]) == 10
+    for i in range(10):
+        assert labels[f"customer-{i:02d}"] == int(i % 2 == 0)
+
+
 def test_late_target_compares_calendar_days_not_time_of_day() -> None:
     frame = pd.DataFrame({
         "order_delivered_customer_date": pd.to_datetime([
