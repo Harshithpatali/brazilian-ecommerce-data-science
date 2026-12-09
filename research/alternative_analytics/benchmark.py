@@ -50,7 +50,7 @@ def chronological_split(snapshot_dates: pd.Series, horizon_days: int = 90):
     validation_start_idx = int(np.floor(len(unique) * 0.65))
     validation_start = unique[validation_start_idx]
     test_start = unique[test_start_idx]
-    horizon = pd.Timedelta(days=horizon_days)
+    horizon = pd.Timedelta(horizon_days, unit="D")
     train_dates = unique[unique + horizon <= validation_start]
     validation_dates = unique[
         (unique >= validation_start) & (unique + horizon <= test_start)
