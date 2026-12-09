@@ -68,3 +68,24 @@ def test_ml_feature_contract_includes_basket_category_seller_and_payment_mix():
     }
     assert expected <= set(FEATURE_COLS)
     assert len(FEATURE_COLS) == len(set(FEATURE_COLS))
+
+
+def test_sql_projection_matches_the_python_model_feature_contract():
+    from pathlib import Path
+
+    sql_path = (
+        Path(__file__).resolve().parents[1]
+        / "sql"
+        / "14_ml_features"
+        / "01_customer_churn_dataset.sql"
+    )
+    sql = sql_path.read_text(encoding="utf-8")
+    marker = "CREATE TABLE ml.customer_churn_dataset AS"
+    assert marker in sql
+    projection = sql.split(marker, 1)[1].split(
+        "FROM ml.customer_snapshot_calendar", 1
+    )[0]
+
+    missing = [feature for feature in FEATURE_COLS if feature not in projection]
+    assert not missing, f"Python model features missing from SQL projection: {missing}"
+    assert "churned" not in FEATURE_COLS
