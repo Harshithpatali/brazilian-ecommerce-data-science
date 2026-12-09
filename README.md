@@ -545,6 +545,19 @@ The test suite includes connection and feature-contract checks, target-boundary 
 
 This project is released under the [MIT License](LICENSE). The underlying Olist dataset is subject to its own license on Kaggle — see the [dataset page](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce) for terms.
 
+
+## Current scope and model status
+
+The monthly model is a **subsequent repeat-purchase propensity** task, not strict second-purchase prediction. Each customer enters after the first delivered order. An eligible monthly snapshot requires at least one delivered purchase in the trailing 180-day feature window. The target is any subsequent delivered purchase in the next 90 days, so later snapshots may predict third-or-later purchases.
+
+The frozen v6 Random Forest result is research-only: holdout PR-AUC 0.01048 versus 0.01665 for lifetime frequency. It did not pass the predefined 5%, 10% and 20% contact-capacity promotion gate. These are historical results and have not been refreshed by the December 2026 workflow attempt.
+
+The home page opens on **Customer Intelligence**. The Growth & Risk Control Tower and predictive model diagnostics remain available as separate research pages.
+
+## Database rebuild status (2 December 2026)
+
+The latest automated rebuild passed unit/regression tests but failed at the read-only Supabase schema preflight because the configured tenant/user could not be resolved by the pooler. Source profiling, SQL refresh, retraining and artifact publication were skipped. No new model metrics were generated. Update the GitHub Actions `DATABASE_URL` or individual Supabase connection secrets to the current project host and database username, then manually rerun the rebuild workflow. Do not commit database credentials.
+
 ## 🙋 Author
 
 **Harshith Patali**
