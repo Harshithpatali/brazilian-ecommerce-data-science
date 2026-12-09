@@ -20,7 +20,7 @@ def test_subsequent_purchase_on_snapshot_date_is_inside_window():
 def test_purchase_exactly_at_90_day_boundary_is_outside_repeat_window():
     snapshot = pd.Timestamp("2018-01-01")
     assert is_churned_in_forward_window(
-        snapshot, [snapshot + pd.Timedelta(days=90)]
+        snapshot, [snapshot + pd.Timedelta(90, unit="D")]
     ) == 1
 
 
