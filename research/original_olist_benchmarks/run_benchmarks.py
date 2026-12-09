@@ -663,6 +663,51 @@ def recall_at_budget(y_true: np.ndarray,scores: np.ndarray,budget: float) -> flo
     return float(y[selected].sum()/total)
 
 
+def calibration_diagnostics(
+    y: np.ndarray, scores: np.ndarray, n_bins: int = 10
+) -> dict[str, Any]:
+    """Summarize probability reliability on a held-out evaluation partition."""
+    y = np.asarray(y, dtype=int)
+    scores = np.clip(np.asarray(scores, dtype=float), 0.0, 1.0)
+    if len(y) != len(scores) or len(y) == 0:
+        raise ValueError("Calibration inputs must be non-empty and aligned.")
+    frame = pd.DataFrame({"observed": y, "predicted": scores})
+    frame["bin"] = pd.qcut(
+        frame["predicted"], q=min(n_bins, len(frame)), duplicates="drop"
+    )
+    grouped = frame.groupby("bin", observed=True).agg(
+        rows=("observed", "size"),
+        mean_prediction=("predicted", "mean"),
+        observed_rate=("observed", "mean"),
+    )
+    bins = [
+        {
+            "rows": int(row.rows),
+            "mean_prediction": float(row.mean_prediction),
+            "observed_rate": float(row.observed_rate),
+        }
+        for row in grouped.itertuples()
+    ]
+    ece = sum(
+        item["rows"] / len(frame)
+        * abs(item["mean_prediction"] - item["observed_rate"])
+        for item in bins
+    )
+    prevalence = float(y.mean())
+    reference_brier = brier_score_loss(y, np.full(len(y), prevalence))
+    model_brier = brier_score_loss(y, scores)
+    return {
+        "expected_calibration_error": float(ece),
+        "brier_score": float(model_brier),
+        "prevalence_reference_brier_score": float(reference_brier),
+        "brier_skill_vs_prevalence": (
+            float(1.0 - model_brier / reference_brier)
+            if reference_brier > 0 else None
+        ),
+        "equal_frequency_bins": bins,
+    }
+
+
 def paired_bootstrap_vs_baseline(
     y: np.ndarray,model_scores: np.ndarray,baseline_scores: np.ndarray,n_boot: int=1000
 ) -> dict[str,Any]:
@@ -772,6 +817,12 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
                 "pr_auc":"average_precision",
                 "roc_auc":"roc_auc",
                 "recall_at_10pct":recall10_scorer,
+                "precision_at_10pct":lambda estimator, X, y: (
+                    1.0 if not np.any(y) else
+                    float(np.asarray(y)[np.argsort(
+                        -estimator.predict_proba(X)[:,1], kind="stable"
+                    )[:max(1,int(math.ceil(.10*len(y))))]].mean())
+                ),
             },
             return_train_score=False,error_score="raise",
         )
@@ -781,8 +832,15 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
             "cv_pr_auc_mean":float(np.mean(cv_result["test_pr_auc"])),
             "cv_pr_auc_std":float(np.std(cv_result["test_pr_auc"])),
             "cv_roc_auc_mean":float(np.mean(cv_result["test_roc_auc"])),
+            "cv_roc_auc_std":float(np.std(cv_result["test_roc_auc"])),
             "cv_recall_at_10pct_mean":float(np.mean(cv_result["test_recall_at_10pct"])),
+            "cv_recall_at_10pct_std":float(np.std(cv_result["test_recall_at_10pct"])),
+            "cv_precision_at_10pct_mean":float(np.mean(cv_result["test_precision_at_10pct"])),
+            "cv_precision_at_10pct_std":float(np.std(cv_result["test_precision_at_10pct"])),
             "fold_pr_auc":fold_scores[name].tolist(),
+            "fold_roc_auc":np.asarray(cv_result["test_roc_auc"],dtype=float).tolist(),
+            "fold_recall_at_10pct":np.asarray(cv_result["test_recall_at_10pct"],dtype=float).tolist(),
+            "fold_precision_at_10pct":np.asarray(cv_result["test_precision_at_10pct"],dtype=float).tolist(),
         })
     cv_table=pd.DataFrame(cv_rows).sort_values("cv_pr_auc_mean",ascending=False).reset_index(drop=True)
 
@@ -806,36 +864,52 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
     final_model.fit(train_fit[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM],train_fit["late_target"].to_numpy(dtype=int))
     model_scores=final_model.predict_proba(X_test)[:,1]
 
-    # Operational baseline: logistic regression using only promise window and customer state.
-    baseline_pre=ColumnTransformer([
-        ("days",Pipeline([
-            ("imputer",SimpleImputer(strategy="median")),
-            ("log",FunctionTransformer(np.log1p,feature_names_out="one-to-one")),
-            ("scale",StandardScaler()),
-        ]),["promised_days_from_approval"]),
-        ("state",OneHotEncoder(
-            handle_unknown="infrequent_if_exist",min_frequency=100
-        ),["customer_state"]),
-    ],sparse_threshold=0.0)
-    baseline=Pipeline([
-        ("pre",baseline_pre),
-        ("clf",LogisticRegression(max_iter=1000,random_state=SEED)),
+    # Simple, approval-time baselines isolate the value of the full feature set.
+    def fit_baseline(feature_cols: list[str]) -> np.ndarray:
+        baseline_pre = ColumnTransformer([
+            ("numeric", Pipeline([
+                ("imputer", SimpleImputer(strategy="median")),
+                ("log", FunctionTransformer(np.log1p, feature_names_out="one-to-one")),
+                ("scale", StandardScaler()),
+            ]), [col for col in feature_cols if col != "customer_state"]),
+            ("state", OneHotEncoder(
+                handle_unknown="infrequent_if_exist", min_frequency=100
+            ), [col for col in feature_cols if col == "customer_state"]),
+        ], sparse_threshold=0.0)
+        baseline = Pipeline([
+            ("pre", baseline_pre),
+            ("clf", LogisticRegression(max_iter=1000, random_state=SEED)),
+        ])
+        baseline.fit(train_fit[feature_cols], train_fit["late_target"].to_numpy(dtype=int))
+        return baseline.predict_proba(X_test[feature_cols])[:, 1]
+
+    promise_scores = fit_baseline(["promised_days_from_approval"])
+    state_scores = fit_baseline(["customer_state"])
+    baseline_scores = fit_baseline([
+        "promised_days_from_approval", "customer_state"
     ])
-    baseline.fit(
-        train_fit[["promised_days_from_approval","customer_state"]],
-        train_fit["late_target"].to_numpy(dtype=int),
-    )
-    baseline_scores=baseline.predict_proba(
-        X_test[["promised_days_from_approval","customer_state"]]
-    )[:,1]
-    random_scores=np.random.default_rng(SEED).random(len(test))
+    prevalence = float(y_test.mean())
+    prior_scores = np.full(len(y_test), prevalence)
+    prior_metrics = metrics(y_test, prior_scores)
+    for item in prior_metrics["top_k"]:
+        item["precision"] = prevalence
+        item["recall"] = item["fraction"]
+        item["lift"] = 1.0
+        item["events_captured"] = item["selected"] * prevalence
+        item["random_expected_events"] = item["selected"] * prevalence
 
     test_result={
         "selected_model":metrics(y_test,model_scores),
+        "promised_days_only_baseline":metrics(y_test,promise_scores),
+        "customer_state_only_baseline":metrics(y_test,state_scores),
         "promised_days_plus_customer_state_baseline":metrics(y_test,baseline_scores),
-        "random_baseline":metrics(y_test,random_scores),
+        "prevalence_only_baseline":prior_metrics,
     }
     pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores,baseline_scores)
+    calibration = {
+        "selected_model": calibration_diagnostics(y_test, model_scores),
+        "promised_days_plus_customer_state_baseline": calibration_diagnostics(y_test, baseline_scores),
+    }
 
     return safe_json({
         "selected_model":selected,
@@ -866,8 +940,26 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
             for x in challengers
         ],
         "test_metrics":test_result,
-        "paired_bootstrap_vs_baseline":pair_ci,
+        "test_calibration":calibration,
+        "paired_bootstrap_vs_baseline":{
+            **pair_ci,
+            "method":"paired IID row bootstrap; does not account for within-month temporal clustering",
+        },
         "feature_columns":LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM,
+        "prediction_time":"Order approval; all included predictors are available from order contents, customer/seller geography, purchase time, and the promised delivery date at or before approval.",
+        "feature_availability_audit":{
+            "predictor_columns":LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM,
+            "excluded_outcome_or_post_outcome_fields":[
+                "order_delivered_customer_date","order_delivered_carrier_date",
+                "delivery_days","carrier_to_customer_days","delivery_variance_days",
+                "is_late_delivery","review_score","review_answer_timestamp",
+            ],
+            "passed":not bool(set(LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM) & {
+                "order_delivered_customer_date","order_delivered_carrier_date",
+                "delivery_days","carrier_to_customer_days","delivery_variance_days",
+                "is_late_delivery","review_score","review_answer_timestamp",
+            }),
+        },
         "excluded_after_approval_or_unknown_availability":[
             "order_delivered_customer_date","order_delivered_carrier_date",
             "delivery_days","carrier_to_customer_days","delivery_variance_days",
