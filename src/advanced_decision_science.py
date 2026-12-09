@@ -18,10 +18,10 @@ def first_order_repeat_target(orders, horizon_days=180, observation_end=None):
     first=d.drop_duplicates("customer_unique_id").copy()
     end=pd.Timestamp(observation_end) if observation_end is not None else d.order_purchase_timestamp.max()
     end=end.tz_localize("UTC") if end.tzinfo is None else end.tz_convert("UTC")
-    first=first.loc[first.order_purchase_timestamp+pd.Timedelta(days=horizon_days)<=end].copy()
+    first=first.loc[first.order_purchase_timestamp+pd.Timedelta(horizon_days, unit="D")<=end].copy()
     first["repeat_within_horizon"]=0
     pairs=d.merge(first[["customer_unique_id","order_purchase_timestamp"]].rename(columns={"order_purchase_timestamp":"first_ts"}),on="customer_unique_id")
-    hit=pairs.loc[(pairs.order_purchase_timestamp>pairs.first_ts)&(pairs.order_purchase_timestamp<=pairs.first_ts+pd.Timedelta(days=horizon_days)),"customer_unique_id"].unique()
+    hit=pairs.loc[(pairs.order_purchase_timestamp>pairs.first_ts)&(pairs.order_purchase_timestamp<=pairs.first_ts+pd.Timedelta(horizon_days, unit="D")),"customer_unique_id"].unique()
     first["repeat_within_horizon"]=first.customer_unique_id.isin(hit).astype("int8")
     return first.reset_index(drop=True)
 
