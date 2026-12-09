@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 from functools import lru_cache
+from urllib.parse import quote, unquote
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -10,9 +11,45 @@ from sqlalchemy.engine import URL, Engine, make_url
 load_dotenv()
 
 
+def _parse_database_url(raw_url: str) -> URL:
+    """Parse a PostgreSQL URL, repairing an unescaped password if possible.
+
+    Supabase passwords can contain URL-reserved characters such as @, /, ? or #.
+    SQLAlchemy correctly rejects those when copied into a URI without percent-
+    encoding. On parse failure, split user-info from the host at the final @ and
+    percent-encode the username/password components safely. The secret is never
+    logged or included in exception messages.
+    """
+    candidate = raw_url.strip()
+    if len(candidate) >= 2 and candidate[0] in {"'", '"'} and candidate[-1] == candidate[0]:
+        candidate = candidate[1:-1]
+
+    try:
+        return make_url(candidate)
+    except Exception as original_error:
+        scheme, separator, remainder = candidate.partition("://")
+        if not separator or scheme not in {"postgres", "postgresql", "postgresql+psycopg"}:
+            raise original_error
+
+        user_info, at_separator, host_and_path = remainder.rpartition("@")
+        if not at_separator or ":" not in user_info or not host_and_path:
+            raise original_error
+
+        username, password = user_info.split(":", 1)
+        encoded_user = quote(unquote(username), safe="")
+        encoded_password = quote(unquote(password), safe="")
+        repaired = (
+            f"{scheme}://{encoded_user}:{encoded_password}@{host_and_path}"
+        )
+        try:
+            return make_url(repaired)
+        except Exception:
+            raise original_error
+
+
 def _normalize_database_url(raw_url: str) -> URL:
     """Normalize PostgreSQL URLs for psycopg 3 and require TLS for Supabase."""
-    url = make_url(raw_url.strip())
+    url = _parse_database_url(raw_url)
     if url.drivername in {"postgres", "postgresql"}:
         url = url.set(drivername="postgresql+psycopg")
 
