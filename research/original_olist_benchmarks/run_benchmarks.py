@@ -364,15 +364,24 @@ def build_repeat_dataset(orders: pd.DataFrame) -> pd.DataFrame:
         ~orders["order_status"].isin(["canceled","unavailable"]),
         ["customer_unique_id","order_purchase_timestamp"],
     ].dropna().sort_values("order_purchase_timestamp")
-    left = first[["customer_unique_id","prediction_timestamp"]].sort_values("prediction_timestamp")
+    # Give each first-order feature row a stable identity before the as-of join.
+    # Multiple customers can share an identical delivery timestamp, so timestamp
+    # alone is not a safe key for restoring the feature/label row alignment.
+    first = first.sort_values(
+        ["prediction_timestamp", "customer_unique_id"], kind="mergesort"
+    ).reset_index(drop=True)
+    left = first[["customer_unique_id", "prediction_timestamp"]].copy()
+    left["_row_id"] = np.arange(len(left))
+    left = left.sort_values(
+        ["prediction_timestamp", "customer_unique_id"], kind="mergesort"
+    )
     nxt = pd.merge_asof(
         left, valid,
         left_on="prediction_timestamp", right_on="order_purchase_timestamp",
         by="customer_unique_id", direction="forward",
         allow_exact_matches=False, tolerance=pd.Timedelta(days=HORIZON_DAYS),
     )
-    first = first.sort_values("prediction_timestamp").reset_index(drop=True)
-    nxt = nxt.sort_values("prediction_timestamp").reset_index(drop=True)
+    nxt = nxt.sort_values("_row_id", kind="mergesort").reset_index(drop=True)
     if not first["customer_unique_id"].equals(nxt["customer_unique_id"]):
         raise RuntimeError("Forward-label rows do not align with first-order features.")
     first["repeat_target"] = nxt["order_purchase_timestamp"].notna().astype(int).to_numpy()
