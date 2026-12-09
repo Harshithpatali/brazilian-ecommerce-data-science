@@ -59,3 +59,21 @@ def test_invalid_port_is_reported(monkeypatch):
         assert "SUPABASE_DB_PORT" in str(exc)
     else:
         raise AssertionError("Expected invalid port to raise RuntimeError")
+
+
+def test_database_url_repairs_unescaped_reserved_password_characters():
+    url = _normalize_database_url(
+        "postgresql://postgres:p@ss:/word#1?frag@db.example.supabase.co:5432/postgres"
+    )
+    assert url.drivername == "postgresql+psycopg"
+    assert url.password == "p@ss:/word#1?frag"
+    assert url.host == "db.example.supabase.co"
+    assert url.query["sslmode"] == "require"
+
+
+def test_database_url_accepts_wrapped_connection_string():
+    url = _normalize_database_url(
+        '"postgresql://postgres:secret@db.example.supabase.co:5432/postgres"'
+    )
+    assert url.password == "secret"
+    assert url.drivername == "postgresql+psycopg"
