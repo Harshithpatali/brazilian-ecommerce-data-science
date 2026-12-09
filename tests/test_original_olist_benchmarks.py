@@ -10,6 +10,9 @@ from research.original_olist_benchmarks.run_benchmarks import (
     add_late_target,
     build_repeat_dataset,
     calibration_diagnostics,
+    apply_platt_calibrator,
+    fit_platt_calibrator,
+    validate_external_late_frame,
     purged_split,
     top_k,
 )
@@ -156,3 +159,42 @@ def test_calibration_diagnostics_reports_reliability_and_prevalence_reference() 
     assert result["brier_score"] < result["prevalence_reference_brier_score"]
     assert result["brier_skill_vs_prevalence"] > 0
     assert len(result["equal_frequency_bins"]) == 4
+
+
+def test_platt_calibrator_returns_finite_probabilities_and_parameters() -> None:
+    rng = np.random.default_rng(17)
+    latent = rng.normal(size=5000)
+    true_probability = 1.0 / (1.0 + np.exp(-(-2.0 + 0.9 * latent)))
+    y = rng.binomial(1, true_probability)
+    # Deliberately overconfident raw scores; calibration must learn only from
+    # this supplied calibration partition.
+    raw = 1.0 / (1.0 + np.exp(-2.5 * latent))
+    params = fit_platt_calibrator(y, raw)
+    calibrated = apply_platt_calibrator(raw, params)
+
+    assert params["method"].startswith("Platt")
+    assert params["fit_rows"] == len(y)
+    assert np.isfinite(calibrated).all()
+    assert ((calibrated > 0) & (calibrated < 1)).all()
+    assert calibrated.min() < raw.min() or calibrated.max() > raw.max()
+
+
+def test_external_validation_rejects_same_era_olist_rows_but_allows_missing_features() -> None:
+    row = {column: 1.0 for column in LATE_CAT + LATE_LOG_NUM + LATE_OTHER_NUM}
+    row.update({
+        "order_purchase_timestamp": "2019-01-02",
+        "order_delivered_customer_date": "2019-01-12",
+        "order_estimated_delivery_date": "2019-01-10",
+        "order_status": "delivered",
+    })
+    row["customer_state"] = "SP"
+    row["any_seller_state"] = "RJ"
+    row["primary_product_category"] = "health_beauty"
+    row["mean_distance_km"] = np.nan
+    accepted = validate_external_late_frame(pd.DataFrame([row]))
+    assert len(accepted) == 1
+
+    row["order_purchase_timestamp"] = "2018-08-15"
+    import pytest
+    with pytest.raises(ValueError, match="must start on or after"):
+        validate_external_late_frame(pd.DataFrame([row]))
