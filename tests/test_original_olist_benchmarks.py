@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 
 from research.original_olist_benchmarks.run_benchmarks import (
+    add_late_target,
     build_repeat_dataset,
     purged_split,
     top_k,
@@ -52,3 +53,15 @@ def test_repeat_dataset_uses_valid_next_order_after_first_delivery() -> None:
     labels = dict(zip(result["customer_unique_id"],result["repeat_target"]))
     assert labels["a"] == 1
     assert labels["b"] == 0
+
+
+def test_late_target_compares_calendar_days_not_time_of_day() -> None:
+    frame = pd.DataFrame({
+        "order_delivered_customer_date": pd.to_datetime([
+            "2018-04-10 16:30:00", "2018-04-11 00:00:00"
+        ]),
+        "order_estimated_delivery_date": pd.to_datetime([
+            "2018-04-10 00:00:00", "2018-04-10 00:00:00"
+        ]),
+    })
+    assert add_late_target(frame).tolist() == [0, 1]
