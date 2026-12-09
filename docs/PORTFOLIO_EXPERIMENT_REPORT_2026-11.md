@@ -1,4 +1,4 @@
-# Repeat-purchase model experiment report
+# Subsequent repeat-purchase model experiment report
 
 **Report status:** reproducible evaluation record; no new training run is claimed by this document.  
 **Target:** at least one subsequent delivered purchase within 90 days of an eligible customer-month snapshot; not restricted to the second delivered order.  
@@ -48,7 +48,7 @@ Record the following with every run:
 
 ## Data rebuild status
 
-The latest available automated v6 rebuild attempt (22 November 2026) passed unit/regression tests but stopped at the read-only Supabase schema preflight. The database connection returned a Supabase tenant/user-not-found error; downstream source profiling, SQL rebuild, model training and artifact publication were skipped. This is an external database-connection/configuration blocker, not a model-training result. Until the database connection is repaired and a fresh source snapshot is rebuilt, no new feature-ablation metric or model promotion claim is available.
+The latest available automated v6 rebuild attempt (2 December 2026) passed unit/regression tests but stopped at the read-only Supabase schema preflight. The database connection returned a Supabase tenant/user-not-found error; downstream source profiling, SQL rebuild, model training and artifact publication were skipped. This is an external database-connection/configuration blocker, not a model-training result. Until the database connection is repaired and a fresh source snapshot is rebuilt, no new feature-ablation metric or model promotion claim is available.
 
 ## Future independent holdout protocol
 
