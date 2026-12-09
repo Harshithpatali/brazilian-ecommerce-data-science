@@ -4,6 +4,7 @@ import json
 import math
 import time
 import sys
+import joblib
 from pathlib import Path
 from typing import Any
 
@@ -663,6 +664,75 @@ def recall_at_budget(y_true: np.ndarray,scores: np.ndarray,budget: float) -> flo
     return float(y[selected].sum()/total)
 
 
+def _logit_scores(scores: np.ndarray) -> np.ndarray:
+    clipped = np.clip(np.asarray(scores, dtype=float), 1e-6, 1.0 - 1e-6)
+    return np.log(clipped / (1.0 - clipped)).reshape(-1, 1)
+
+
+def fit_platt_calibrator(y: np.ndarray, scores: np.ndarray) -> dict[str, Any]:
+    """Fit sigmoid calibration on a temporally later, disjoint calibration partition."""
+    y = np.asarray(y, dtype=int)
+    if len(y) != len(scores) or len(y) == 0 or len(np.unique(y)) != 2:
+        raise ValueError("Platt calibration requires aligned rows and both target classes.")
+    calibrator = LogisticRegression(alpha=1e-6, l1_ratio=0.0, solver="auto", max_iter=2000)
+    calibrator.fit(_logit_scores(scores), y)
+    return {
+        "method": "Platt scaling on base-model log-odds",
+        "intercept": float(calibrator.intercept_[0]),
+        "slope": float(calibrator.coef_[0, 0]),
+        "fit_rows": int(len(y)),
+        "fit_events": int(y.sum()),
+    }
+
+
+def apply_platt_calibrator(scores: np.ndarray, parameters: dict[str, Any]) -> np.ndarray:
+    log_odds = _logit_scores(scores).ravel()
+    linear = np.clip(
+        float(parameters["intercept"]) + float(parameters["slope"]) * log_odds,
+        -35.0, 35.0,
+    )
+    return 1.0 / (1.0 + np.exp(-linear))
+
+
+def validate_external_late_frame(
+    frame: pd.DataFrame,
+    minimum_purchase_timestamp: str = "2018-09-01",
+) -> pd.DataFrame:
+    """Reject same-era data; external evaluation must be strictly later than Olist."""
+    required = set(LATE_CAT + LATE_LOG_NUM + LATE_OTHER_NUM) | {
+        "order_purchase_timestamp",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date",
+    }
+    missing = sorted(required - set(frame.columns))
+    if missing:
+        raise ValueError(f"External dataset is missing required fields: {missing}")
+    checked = frame.copy()
+    checked["order_purchase_timestamp"] = pd.to_datetime(
+        checked["order_purchase_timestamp"], errors="coerce"
+    )
+    for column in ("order_delivered_customer_date", "order_estimated_delivery_date"):
+        checked[column] = pd.to_datetime(checked[column], errors="coerce")
+    date_fields = [
+        "order_purchase_timestamp",
+        "order_delivered_customer_date",
+        "order_estimated_delivery_date",
+    ]
+    if checked[date_fields].isna().any().any():
+        raise ValueError("External evaluation rows contain missing timestamps.")
+    if "order_status" in checked and not checked["order_status"].eq("delivered").all():
+        raise ValueError("External evaluation accepts delivered orders only.")
+    cutoff = pd.Timestamp(minimum_purchase_timestamp)
+    if checked["order_purchase_timestamp"].min() < cutoff:
+        raise ValueError(
+            f"External evaluation must start on or after {cutoff.date()}; "
+            "the original Olist benchmark ends in August 2018."
+        )
+    if (checked["order_delivered_customer_date"] < checked["order_purchase_timestamp"]).any():
+        raise ValueError("External dataset contains delivery before purchase.")
+    return checked
+
+
 def calibration_diagnostics(
     y: np.ndarray, scores: np.ndarray, n_bins: int = 10
 ) -> dict[str, Any]:
@@ -671,6 +741,8 @@ def calibration_diagnostics(
     scores = np.clip(np.asarray(scores, dtype=float), 0.0, 1.0)
     if len(y) != len(scores) or len(y) == 0:
         raise ValueError("Calibration inputs must be non-empty and aligned.")
+    slope_model = LogisticRegression(alpha=1e-6, l1_ratio=0.0, solver="auto", max_iter=2000)
+    slope_model.fit(_logit_scores(scores), y)
     frame = pd.DataFrame({"observed": y, "predicted": scores})
     frame["bin"] = pd.qcut(
         frame["predicted"], q=min(n_bins, len(frame)), duplicates="drop"
@@ -698,6 +770,8 @@ def calibration_diagnostics(
     model_brier = brier_score_loss(y, scores)
     return {
         "expected_calibration_error": float(ece),
+        "calibration_intercept": float(slope_model.intercept_[0]),
+        "calibration_slope": float(slope_model.coef_[0, 0]),
         "brier_score": float(model_brier),
         "prevalence_reference_brier_score": float(reference_brier),
         "brier_skill_vs_prevalence": (
@@ -756,8 +830,19 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
     test=d.loc[d["order_purchase_timestamp"]>=pd.Timestamp("2018-04-01")].copy()
 
     # Public model selection: five expanding time folds with a 2,000-order label-availability gap.
-    X_train=train[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
-    y_train=train["late_target"].to_numpy(dtype=int)
+    # Three disjoint chronological blocks: model fitting, calibration, and the
+    # locked test. Keep a 2,000-order embargo before calibration and before test.
+    calibration_pool = train.iloc[:-2000].copy()
+    calibration_start = int(len(calibration_pool) * 0.80)
+    fit_end = calibration_start - 2000
+    if fit_end <= 0 or calibration_start >= len(calibration_pool):
+        raise ValueError("Insufficient pre-test rows for disjoint fit/calibration periods.")
+    model_train = calibration_pool.iloc[:fit_end].copy()
+    calibration_set = calibration_pool.iloc[calibration_start:].copy()
+    X_train=model_train[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
+    y_train=model_train["late_target"].to_numpy(dtype=int)
+    X_calibration=calibration_set[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
+    y_calibration=calibration_set["late_target"].to_numpy(dtype=int)
     X_test=test[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
     y_test=test["late_target"].to_numpy(dtype=int)
     if min(int(y_train.sum()),int(y_test.sum()))<2:
@@ -856,13 +941,22 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         if passes: challengers.append((row["cv_pr_auc_mean"],name,float(diff.mean()),se,int((diff>0).sum())))
     selected=lr_name if not challengers else sorted(challengers,reverse=True)[0][1]
 
-    # Apply same 2,000-order gap at the final test boundary.
-    fit_n=len(train)-2000
-    if fit_n<=0: raise ValueError("Final training population too small for 2,000-row gap.")
-    train_fit=train.iloc[:fit_n].copy()
+    # Fit only on the early development block; calibration labels are never
+    # used to fit the base estimator. The final 2,000 pre-test orders stay purged.
+    train_fit=model_train
     final_model=candidates[selected]
     final_model.fit(train_fit[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM],train_fit["late_target"].to_numpy(dtype=int))
-    model_scores=final_model.predict_proba(X_test)[:,1]
+    calibration_raw_scores = final_model.predict_proba(X_calibration)[:, 1]
+    platt_parameters = fit_platt_calibrator(y_calibration, calibration_raw_scores)
+    model_scores_raw=final_model.predict_proba(X_test)[:,1]
+    model_scores_calibrated=apply_platt_calibrator(model_scores_raw, platt_parameters)
+    joblib.dump({
+        "model": final_model,
+        "platt_parameters": platt_parameters,
+        "feature_columns": LATE_CAT + LATE_LOG_NUM + LATE_OTHER_NUM,
+        "prediction_time": "order approval",
+        "historical_test_end": "2018-07-31",
+    }, OUTPUT / "late_delivery_model.joblib")
 
     # Simple, approval-time baselines isolate the value of the full feature set.
     def fit_baseline(feature_cols: list[str]) -> np.ndarray:
@@ -902,21 +996,33 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         item["random_expected_events"] = item["selected"] * prevalence
 
     test_result={
-        "selected_model":metrics(y_test,model_scores),
+        "selected_model_raw":metrics(y_test,model_scores_raw),
+        "selected_model_calibrated":metrics(y_test,model_scores_calibrated),
         "promised_days_only_baseline":metrics(y_test,promise_scores),
         "customer_state_only_baseline":metrics(y_test,state_scores),
         "promised_days_plus_customer_state_baseline":metrics(y_test,baseline_scores),
         "prevalence_only_baseline":prior_metrics,
     }
-    pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores,baseline_scores)
+    pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores_raw,baseline_scores)
     calibration = {
-        "selected_model": calibration_diagnostics(y_test, model_scores),
+        "calibration_method": platt_parameters,
+        "calibration_partition": {
+            "rows": int(len(calibration_set)),
+            "events": int(y_calibration.sum()),
+            "start": str(calibration_set["order_purchase_timestamp"].min()),
+            "end": str(calibration_set["order_purchase_timestamp"].max()),
+            "gap_after_model_fit_orders": 2000,
+            "gap_before_test_orders": 2000,
+        },
+        "selected_model_raw": calibration_diagnostics(y_test, model_scores_raw),
+        "selected_model_calibrated": calibration_diagnostics(y_test, model_scores_calibrated),
         "promised_days_plus_customer_state_baseline": calibration_diagnostics(y_test, baseline_scores),
     }
     monthly_test = []
     test_month_frame = test[["order_purchase_timestamp", "late_target"]].copy()
     test_month_frame["month"] = test_month_frame["order_purchase_timestamp"].dt.to_period("M").astype(str)
-    test_month_frame["model_score"] = model_scores
+    test_month_frame["model_score_raw"] = model_scores_raw
+    test_month_frame["model_score_calibrated"] = model_scores_calibrated
     test_month_frame["baseline_score"] = baseline_scores
     for month, group in test_month_frame.groupby("month", sort=True):
         month_y = group["late_target"].to_numpy(dtype=int)
@@ -927,14 +1033,18 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
             "late_rate": float(month_y.mean()),
         }
         if len(np.unique(month_y)) == 2:
-            month_row["selected_model"] = metrics(
-                month_y, group["model_score"].to_numpy()
+            month_row["selected_model_raw"] = metrics(
+                month_y, group["model_score_raw"].to_numpy()
+            )
+            month_row["selected_model_calibrated"] = metrics(
+                month_y, group["model_score_calibrated"].to_numpy()
             )
             month_row["promised_days_plus_customer_state_baseline"] = metrics(
                 month_y, group["baseline_score"].to_numpy()
             )
         else:
-            month_row["selected_model"] = None
+            month_row["selected_model_raw"] = None
+            month_row["selected_model_calibrated"] = None
             month_row["promised_days_plus_customer_state_baseline"] = None
         monthly_test.append(month_row)
 
@@ -959,7 +1069,14 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         "final_fit":{
             "rows":int(len(train_fit)),
             "last_fit_purchase_timestamp":str(train_fit["order_purchase_timestamp"].max()),
+            "calibration_rows":int(len(calibration_set)),
+            "calibration_events":int(y_calibration.sum()),
+            "calibration_start":str(calibration_set["order_purchase_timestamp"].min()),
+            "calibration_end":str(calibration_set["order_purchase_timestamp"].max()),
+            "fit_to_calibration_embargo_orders":2000,
+            "calibration_to_test_embargo_orders":2000,
             "excluded_order_gap":2000,
+            "artifact":"reports/original_olist_benchmarks/late_delivery_model.joblib",
         },
         "validation_cv":cv_table.to_dict(orient="records"),
         "challengers_passing_selection_rule":[
@@ -968,6 +1085,7 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         ],
         "test_metrics":test_result,
         "test_calibration":calibration,
+        "calibration_protocol":"Platt scaling fitted only on a later, disjoint pre-test calibration block; the base model is fit on an earlier block, with 2,000-order embargoes on both sides. The April-July 2018 test is used only for final evaluation.",
         "test_monthly_stability":monthly_test,
         "paired_bootstrap_vs_baseline":{
             **pair_ci,

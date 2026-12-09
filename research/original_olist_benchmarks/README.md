@@ -53,3 +53,35 @@ Configure the same Supabase connection variables used by the project, install pr
     python research/original_olist_benchmarks/run_benchmarks.py
 
 Database access is in a read-only transaction. Reports are written under reports/original_olist_benchmarks/.
+
+
+## Late-delivery calibration protocol
+
+The approval-time late-delivery benchmark now uses three chronological, disjoint partitions within the pre-test period:
+
+1. **Base-model development:** candidate selection uses expanding-window time-series CV only on the earliest development block, with a 2,000-order fold gap.
+2. **Probability calibration:** the selected base model is fitted on the development block and Platt scaling is fitted on a later calibration block. A 2,000-order embargo separates model fitting from calibration.
+3. **Locked historical test:** the last 2,000 pre-test orders remain excluded, and the April–July 2018 test is scored once. No test labels are used to fit the model or calibrator.
+
+The report now contains raw and calibrated test metrics, Brier score, equal-frequency expected calibration error, calibration intercept and slope, and monthly raw/calibrated diagnostics. The fitted estimator and calibration parameters are saved to `reports/original_olist_benchmarks/late_delivery_model.joblib`.
+
+Calibration is not assumed to work merely because it is applied. Compare the calibrated Brier score and calibration diagnostics with the raw model and prevalence-only reference. The raw ranking metrics remain separately reported.
+
+## Later-period external validation
+
+The original Olist release ends in August 2018. The April–July 2018 holdout is therefore a historical temporal test, not evidence of post-2018 performance. Do not describe a resample, random split, or another copy of the same Olist release as a genuinely later test.
+
+A frozen external evaluator is provided:
+
+```bash
+python research/original_olist_benchmarks/evaluate_late_delivery_external.py \
+  --features /path/to/later_period_orders.parquet \
+  --source-name "Name of the independent source" \
+  --source-url "https://source.example/dataset"
+```
+
+CSV is also supported. The file must contain the trained model's feature columns plus `order_purchase_timestamp`, `order_delivered_customer_date`, and `order_estimated_delivery_date`. If present, `order_status` must be `delivered` for every row. Purchase timestamps must begin on or after 1 September 2018. Missing feature values are permitted because the fitted preprocessing pipeline imputes them; missing target timestamps are not.
+
+The evaluator loads the frozen model and Platt parameters, calculates the outcome from actual versus promised calendar delivery dates, and reports raw and calibrated performance. It does not retrain, retune, or recalibrate. Validate that every predictor was genuinely available at approval in the external source before running it.
+
+**Current limitation:** no qualifying independent post-August-2018 order-level dataset with approval-time predictors and both promised and actual delivery dates has been supplied or verified. Consequently, external temporal validation remains pending; the evaluator is ready, but no external result should be claimed until a suitable source is acquired and its provenance and feature lineage are audited.
