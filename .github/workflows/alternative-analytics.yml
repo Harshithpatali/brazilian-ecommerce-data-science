@@ -52,7 +52,7 @@ jobs:
       - name: Upload metrics and backtest outputs
         uses: actions/upload-artifact@v4
         with:
-          name: alternative-analytics-\${{ github.sha }}
+          name: alternative-analytics-${{ github.sha }}
           path: reports/alternative_analytics/
           if-no-files-found: error
           retention-days: 30
