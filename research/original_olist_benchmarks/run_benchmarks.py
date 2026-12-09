@@ -43,6 +43,7 @@ except ImportError:
 OUTPUT = ROOT / "reports" / "original_olist_benchmarks"
 SEED = 42
 HORIZON_DAYS = 90
+HORIZON = pd.Timedelta(HORIZON_DAYS, unit="D")
 
 REPEAT_CAT = [
     "customer_state", "seller_state", "purchase_month",
@@ -358,7 +359,7 @@ def build_repeat_dataset(orders: pd.DataFrame) -> pd.DataFrame:
     })
     source_end = orders["order_purchase_timestamp"].max()
     first = first.loc[
-        first["prediction_timestamp"] <= source_end-pd.Timedelta(days=HORIZON_DAYS)
+        first["prediction_timestamp"] <= source_end-HORIZON
     ].copy()
     valid = orders.loc[
         ~orders["order_status"].isin(["canceled","unavailable"]),
@@ -379,7 +380,7 @@ def build_repeat_dataset(orders: pd.DataFrame) -> pd.DataFrame:
         left, valid,
         left_on="prediction_timestamp", right_on="order_purchase_timestamp",
         by="customer_unique_id", direction="forward",
-        allow_exact_matches=False, tolerance=pd.Timedelta(days=HORIZON_DAYS),
+        allow_exact_matches=False, tolerance=HORIZON,
     )
     nxt = nxt.sort_values("_row_id", kind="mergesort").reset_index(drop=True)
     if not first["customer_unique_id"].equals(nxt["customer_unique_id"]):
@@ -387,7 +388,7 @@ def build_repeat_dataset(orders: pd.DataFrame) -> pd.DataFrame:
     first["repeat_target"] = nxt["order_purchase_timestamp"].notna().astype(int).to_numpy()
     if first["customer_unique_id"].duplicated().any():
         raise RuntimeError("Repeat task must contain one row per unique customer.")
-    if (first["prediction_timestamp"]+pd.Timedelta(days=HORIZON_DAYS)>source_end).any():
+    if (first["prediction_timestamp"]+HORIZON>source_end).any():
         raise RuntimeError("Incomplete 90-day target window was retained.")
     return first.sort_values(["prediction_timestamp","customer_unique_id"]).reset_index(drop=True)
 
@@ -397,11 +398,15 @@ def purged_split(data: pd.DataFrame, time_col: str) -> tuple[np.ndarray,np.ndarr
     unique = pd.DatetimeIndex(sorted(dates.dropna().unique()))
     if len(unique)<20:
         raise ValueError("At least 20 unique dates are required.")
-    vstart = unique[int(np.floor(len(unique)*0.70))]
-    tstart = unique[int(np.floor(len(unique)*0.85))]
-    h = pd.Timedelta(days=HORIZON_DAYS)
-    train_mask = dates+h <= vstart
-    val_mask = dates.ge(vstart)&(dates+h<=tstart)
+    # The eligible repeat-purchase population already ends 90 days before
+    # the raw source cutoff. A 70/85 split leaves less than 90 days between
+    # validation and test boundaries on this shortened timeline, so the
+    # embargo can remove the entire validation partition. Use wider holdout
+    # windows while preserving a strictly forward, purged evaluation.
+    vstart = unique[int(np.floor(len(unique)*0.50))]
+    tstart = unique[int(np.floor(len(unique)*0.80))]
+    train_mask = dates+HORIZON <= vstart
+    val_mask = dates.ge(vstart)&(dates+HORIZON<=tstart)
     test_mask = dates.ge(tstart)
     train = np.flatnonzero(train_mask.to_numpy())
     val = np.flatnonzero(val_mask.to_numpy())
