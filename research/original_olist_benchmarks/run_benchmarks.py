@@ -1043,7 +1043,8 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
                 month_y, group["baseline_score"].to_numpy()
             )
         else:
-            month_row["selected_model"] = None
+            month_row["selected_model_raw"] = None
+            month_row["selected_model_calibrated"] = None
             month_row["promised_days_plus_customer_state_baseline"] = None
         monthly_test.append(month_row)
 
