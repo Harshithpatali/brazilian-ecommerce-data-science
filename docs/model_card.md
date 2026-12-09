@@ -1,4 +1,4 @@
-# Model Card — Repeat-Purchase Propensity (v6)
+# Model Card — Subsequent Repeat-Purchase Propensity (v6)
 
 ## Status
 
@@ -51,3 +51,8 @@ On the historical holdout, Random Forest PR-AUC was 0.01048 versus 0.01665 for l
 - Precision@K depends on campaign size and is not a fixed model property.
 - F2 is a diagnostic threshold objective, not an economic objective.
 - A production deployment needs approved contact capacity, customer consent, intervention cost, a minimum precision target, monitoring and randomized impact evaluation.
+
+
+## Rebuild status (2 December 2026)
+
+The latest automated rebuild stopped at the read-only Supabase schema preflight because the configured tenant/user was rejected by the database pooler. Unit tests passed in the same workflow attempt, but source profiling, SQL refresh, training, and artifact publication did not run. The frozen historical holdout metrics above remain the only verified model-performance results; do not present them as a fresh retraining.
