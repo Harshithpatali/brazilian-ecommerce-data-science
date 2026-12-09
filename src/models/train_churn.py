@@ -86,7 +86,7 @@ def chronological_partition_indices(
 
     validation_start_date = pd.Timestamp(unique[validation_start_idx])
     test_start_date = pd.Timestamp(unique[test_start_idx])
-    horizon = pd.Timedelta(days=horizon_days)
+    horizon = pd.Timedelta(horizon_days, unit="D")
 
     train_dates = unique[
         pd.to_datetime(unique) + horizon <= validation_start_date
@@ -150,7 +150,7 @@ def make_date_grouped_splits(
     if labels is not None and len(labels) != len(values):
         raise ValueError("y and snapshot_dates must have the same number of rows.")
 
-    horizon = pd.Timedelta(days=horizon_days)
+    horizon = pd.Timedelta(horizon_days, unit="D")
     minimum_warmup = max(5, int(np.ceil(len(unique) * 0.25)))
 
     for fold_count in range(min(n_splits, len(unique) - minimum_warmup), 1, -1):
@@ -340,10 +340,11 @@ def build_models(feature_cols: list[str] | None = None) -> dict[str, tuple[Any, 
             Pipeline([
                 ("preprocess", preprocess),
                 ("model", LogisticRegression(
-                    max_iter=3000, class_weight="balanced", random_state=42
+                    max_iter=3000, class_weight="balanced",
+                    alpha=1.0, l1_ratio=0.0, solver="auto", random_state=42
                 )),
             ]),
-            {"model__C": [0.05, 0.2, 1.0, 5.0], "model__solver": ["liblinear"]},
+            {"model__alpha": [20.0, 5.0, 1.0, 0.2]},
         ),
         "hist_gradient_boosting": (
             Pipeline([
