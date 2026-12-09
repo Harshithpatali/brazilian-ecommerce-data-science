@@ -15,9 +15,29 @@ def test_purged_split_has_full_forward_label_embargo() -> None:
     frame = pd.DataFrame({"timestamp": pd.date_range("2016-10-01", periods=100, freq="7D")})
     train, val, test, meta = purged_split(frame, "timestamp")
     dates = frame["timestamp"]
-    h = pd.Timedelta(days=90)
+    h = pd.Timedelta(90, unit="D")
     assert dates.iloc[train].max() + h <= dates.iloc[val].min()
     assert dates.iloc[val].max() + h <= dates.iloc[test].min()
+    assert meta["embargo_days"] == 90
+
+
+def test_purged_split_keeps_all_partitions_on_shortened_eligible_timeline() -> None:
+    # 240 two-day observations span 478 days. The former 70/85 boundaries
+    # left less than the 90-day embargo for validation and produced an empty
+    # partition. Wider boundaries must retain all three chronological sets.
+    frame = pd.DataFrame({
+        "timestamp": pd.date_range("2017-01-01", periods=240, freq="2D")
+    })
+
+    train, val, test, meta = purged_split(frame, "timestamp")
+    dates = frame["timestamp"]
+    horizon = pd.Timedelta(90, unit="D")
+
+    assert len(train) > 0
+    assert len(val) > 0
+    assert len(test) > 0
+    assert dates.iloc[train].max() + horizon <= dates.iloc[val].min()
+    assert dates.iloc[val].max() + horizon <= dates.iloc[test].min()
     assert meta["embargo_days"] == 90
 
 
@@ -61,7 +81,7 @@ def test_repeat_dataset_preserves_labels_when_delivery_timestamps_tie() -> None:
         customer = f"customer-{i:02d}"
         rows.append([
             customer, f"{customer}-first", "delivered",
-            pd.Timestamp("2018-01-01") + pd.Timedelta(days=i),
+            pd.Timestamp("2018-01-01") + pd.Timedelta(i, unit="D"),
             pd.Timestamp("2018-01-20"),
         ])
         if i % 2 == 0:
