@@ -4,8 +4,12 @@ import numpy as np
 import pandas as pd
 
 from research.original_olist_benchmarks.run_benchmarks import (
+    LATE_CAT,
+    LATE_LOG_NUM,
+    LATE_OTHER_NUM,
     add_late_target,
     build_repeat_dataset,
+    calibration_diagnostics,
     purged_split,
     top_k,
 )
@@ -123,3 +127,32 @@ def test_late_target_compares_calendar_days_not_time_of_day() -> None:
         ]),
     })
     assert add_late_target(frame).tolist() == [0, 1]
+
+
+
+def test_late_delivery_predictors_exclude_post_outcome_fields() -> None:
+    predictors = set(LATE_CAT + LATE_LOG_NUM + LATE_OTHER_NUM)
+    forbidden = {
+        "order_delivered_customer_date",
+        "order_delivered_carrier_date",
+        "delivery_days",
+        "carrier_to_customer_days",
+        "delivery_variance_days",
+        "is_late_delivery",
+        "review_score",
+        "review_answer_timestamp",
+    }
+    assert predictors.isdisjoint(forbidden)
+    assert "promised_days_from_approval" in predictors
+    assert "approval_lag_hours" in predictors
+
+
+def test_calibration_diagnostics_reports_reliability_and_prevalence_reference() -> None:
+    y = np.asarray([0, 0, 1, 1])
+    scores = np.asarray([0.1, 0.2, 0.8, 0.9])
+    result = calibration_diagnostics(y, scores, n_bins=4)
+
+    assert result["expected_calibration_error"] >= 0
+    assert result["brier_score"] < result["prevalence_reference_brier_score"]
+    assert result["brier_skill_vs_prevalence"] > 0
+    assert len(result["equal_frequency_bins"]) == 4
