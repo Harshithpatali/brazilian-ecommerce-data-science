@@ -12,7 +12,17 @@ It predicts a valid commercial purchase within 90 days after the customer's firs
 
 Its split is chronological but the documented procedure does not specify a 90-day forward-label embargo at split boundaries. This experiment therefore adds a 90-day purge and cannot claim a byte-for-byte reproduction of its score.
 
-### Checkout-time late-delivery prediction
+### Approval-time late-delivery prediction (primary reference)
+
+Reference repository: https://github.com/JustJay7/olist-late-delivery
+
+This project uses a leakage-aware order-approval prediction point, compares models with five expanding time-series folds and a 2,000-order gap, then evaluates on an untouched April–July 2018 period. Its documented Olist population is 85,371 orders: delivered orders from January 2017 onward whose promised delivery date is no later than 1 August 2018. This censoring rule avoids treating late orders near the end of the extract as on-time simply because their outcomes were not yet observed. The target compares calendar days, so delivery on the promised date is on time.
+
+Published result: tuned L1 Logistic Regression, test PR-AUC 0.12608, ROC-AUC 0.76064, late-event prevalence 4.11%, recall@10% 36.07%, precision@10% 14.81%. A smaller promise-window-plus-customer-state logistic baseline scores PR-AUC 0.10940 and ROC-AUC 0.73269. A paired bootstrap reports a PR-AUC gain of 0.01668 (95% interval 0.00622–0.02683). The published workflow locks the model before test scoring, then leaves the last 2,000 pre-test orders out of the final fit.
+
+Our Supabase raw tables reproduce the same population exactly: 85,371 rows, 5,986 late events (7.01% overall); training before 1 April 2018 has 64,038 rows and 5,110 late events; the April–July test has 21,333 rows and 876 late events (4.11%). The replication uses the published feature set, censoring rule, calendar-day target, temporal CV gap and 2,000-order final-fit gap. It also adds our regularized LightGBM candidate and applies the published one-standard-error/four-of-five-fold selection rule before looking at test results.
+
+### Secondary late-delivery reference
 
 Reference repository: https://github.com/eQuaEnoo/olist-ecommerce-analysis
 
