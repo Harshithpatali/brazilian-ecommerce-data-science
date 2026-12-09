@@ -1,11 +1,11 @@
 {
-  "second_purchase_within_90_days": {
+  "subsequent_repeat_purchase_within_90_days": {
     "precision": 0.009450987841945289,
     "recall": 0.2256235827664399,
     "f1-score": 0.018142036648737352,
     "support": 882.0
   },
-  "no_purchase_within_90_days": {
+  "no_subsequent_repeat_purchase_within_90_days": {
     "precision": 0.9944086056716223,
     "recall": 0.853456149965572,
     "f1-score": 0.9185565529079923,

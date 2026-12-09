@@ -1,7 +1,7 @@
 {
   "labels": [
-    "second_purchase_within_90_days",
-    "no_purchase_within_90_days"
+    "subsequent_repeat_purchase_within_90_days",
+    "no_subsequent_repeat_purchase_within_90_days"
   ],
   "matrix": [
     [
