@@ -592,3 +592,6 @@ See [Portfolio Experiment Report](docs/PORTFOLIO_EXPERIMENT_REPORT_2026-11.md) f
 ### Target-definition clarification (v6)
 
 The predictive target is **subsequent repeat purchase**, not exclusively the customer's second purchase. The SQL creates monthly snapshots after the first delivered order and retains snapshots with delivered activity in the trailing 180 days. It labels any delivered order purchased in the next 90 days. Because snapshots continue after earlier repeat purchases, later rows can represent third-or-later purchase opportunities. See [Repeat-Purchase Methodology](docs/churn_methodology.md) and run `python -m scripts.audit_repeat_purchase_cohort` after rebuilding the SQL layer to validate the cohort and target independently.
+
+
+See [`research/original_olist_benchmarks/README.md`](research/original_olist_benchmarks/README.md) for the original Olist late-delivery benchmark, chronological Platt calibration, and the frozen later-period evaluation protocol. The model remains a research ranking/prioritization result, not a production-ready risk-probability or intervention system.
