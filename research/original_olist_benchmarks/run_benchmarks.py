@@ -15,16 +15,17 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import text
 from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.model_selection import TimeSeriesSplit, cross_validate
 from sklearn.metrics import (
     average_precision_score, brier_score_loss, f1_score, fbeta_score,
     mean_absolute_error, mean_squared_error, precision_score, recall_score,
     roc_auc_score,
 )
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 from src.database.connection import get_engine
@@ -98,53 +99,83 @@ SELECT
 SOURCE_FEATURE_SQL = """
 WITH zip_geo AS (
  SELECT geolocation_zip_code_prefix AS zip_code,
-        AVG(geolocation_lat) AS latitude,
-        AVG(geolocation_lng) AS longitude
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY geolocation_lat) AS latitude,
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY geolocation_lng) AS longitude
  FROM public.olist_geolocation
  WHERE geolocation_lat BETWEEN -90 AND 90
    AND geolocation_lng BETWEEN -180 AND 180
  GROUP BY geolocation_zip_code_prefix
 ),
 item_enriched AS (
- SELECT oi.order_id, oi.product_id, oi.seller_id,
+ SELECT oi.order_id, oi.order_item_id, oi.product_id, oi.seller_id,
         oi.price::double precision AS price,
         oi.freight_value::double precision AS freight_value,
-        p.product_category_name, p.product_name_lenght,
-        p.product_description_lenght, p.product_photos_qty,
-        p.product_weight_g,
+        p.product_category_name, tr.product_category_name_english,
+        p.product_name_lenght, p.product_description_lenght,
+        p.product_photos_qty, p.product_weight_g,
         p.product_length_cm, p.product_height_cm, p.product_width_cm,
         s.seller_state, sg.latitude AS seller_latitude,
-        sg.longitude AS seller_longitude, c.customer_state
+        sg.longitude AS seller_longitude, c.customer_state,
+        cg.latitude AS customer_latitude, cg.longitude AS customer_longitude,
+        CASE
+          WHEN sg.latitude IS NULL OR sg.longitude IS NULL
+            OR cg.latitude IS NULL OR cg.longitude IS NULL THEN NULL
+          ELSE 6371.0 * 2 * ASIN(SQRT(LEAST(1.0, GREATEST(0.0,
+            POWER(SIN(RADIANS(sg.latitude-cg.latitude)/2),2)
+            + COS(RADIANS(cg.latitude))*COS(RADIANS(sg.latitude))
+              * POWER(SIN(RADIANS(sg.longitude-cg.longitude)/2),2)
+          ))))
+        END AS distance_km
  FROM public.olist_order_items oi
  JOIN public.olist_orders o ON o.order_id=oi.order_id
  JOIN public.olist_customers c ON c.customer_id=o.customer_id
  LEFT JOIN public.olist_products p ON p.product_id=oi.product_id
+ LEFT JOIN public.product_category_name_translation tr
+   ON tr.product_category_name=p.product_category_name
  LEFT JOIN public.olist_sellers s ON s.seller_id=oi.seller_id
  LEFT JOIN zip_geo sg ON sg.zip_code=s.seller_zip_code_prefix
+ LEFT JOIN zip_geo cg ON cg.zip_code=c.customer_zip_code_prefix
 ),
 item_agg AS (
  SELECT order_id,
         SUM(price) AS product_revenue,
+        SUM(price) AS total_price,
         SUM(freight_value) AS freight_value,
+        SUM(freight_value) AS total_freight,
         COUNT(*) AS item_count,
         COUNT(DISTINCT product_id) AS unique_product_count,
+        COUNT(DISTINCT product_id) AS distinct_product_count,
         COUNT(DISTINCT product_category_name) AS unique_category_count,
         COUNT(DISTINCT seller_id) AS seller_count,
         AVG(price) AS average_item_price,
         MAX(price) AS maximum_item_price,
         AVG(product_weight_g) AS average_product_weight_g,
+        AVG(product_weight_g) AS mean_product_weight_g,
+        MAX(product_weight_g) AS max_product_weight_g,
+        SUM(product_length_cm*product_height_cm*product_width_cm) AS total_product_volume_cm3,
         AVG(product_length_cm*product_height_cm*product_width_cm) AS average_product_volume_cm3,
         AVG(product_photos_qty) AS average_product_photos,
         AVG(product_name_lenght) AS average_product_name_length,
         AVG(product_description_lenght) AS average_product_description_length,
         AVG((freight_value > price*0.5)::int)::double precision AS high_freight_item_share,
         MODE() WITHIN GROUP (ORDER BY product_category_name) AS dominant_category,
+        MODE() WITHIN GROUP (ORDER BY product_category_name_english) AS primary_product_category,
         MODE() WITHIN GROUP (ORDER BY seller_state) AS seller_state,
+        MODE() WITHIN GROUP (ORDER BY seller_state) AS any_seller_state,
         AVG(seller_latitude) AS seller_latitude,
         AVG(seller_longitude) AS seller_longitude,
-        AVG((seller_state=customer_state)::int)::double precision AS same_state_seller_share
+        AVG(distance_km) AS mean_distance_km,
+        MAX(distance_km) AS max_distance_km,
+        AVG((seller_state=customer_state)::int)::double precision AS same_state_seller_share,
+        AVG((seller_state=customer_state)::int)::double precision AS same_state_item_share
  FROM item_enriched
  GROUP BY order_id
+),
+primary_category AS (
+ SELECT DISTINCT ON (order_id) order_id,
+        product_category_name_english AS primary_product_category
+ FROM item_enriched
+ ORDER BY order_id, price DESC NULLS LAST, order_item_id
 ),
 payment_agg AS (
  SELECT order_id,
@@ -168,19 +199,27 @@ SELECT
  c.customer_state, c.customer_zip_code_prefix,
  cg.latitude AS customer_latitude, cg.longitude AS customer_longitude,
  COALESCE(i.product_revenue,0) AS product_revenue,
+ COALESCE(i.total_price,0) AS total_price,
  COALESCE(i.freight_value,0) AS freight_value,
+ COALESCE(i.total_freight,0) AS total_freight,
  COALESCE(i.item_count,0) AS item_count,
  COALESCE(i.unique_product_count,0) AS unique_product_count,
+ COALESCE(i.distinct_product_count,0) AS distinct_product_count,
  COALESCE(i.unique_category_count,0) AS unique_category_count,
  COALESCE(i.seller_count,0) AS seller_count,
  i.average_item_price, i.maximum_item_price,
- i.average_product_weight_g, i.average_product_volume_cm3,
+ i.average_product_weight_g, i.mean_product_weight_g, i.max_product_weight_g,
+ i.average_product_volume_cm3, i.total_product_volume_cm3,
  i.average_product_photos, i.average_product_name_length,
  i.average_product_description_length, i.high_freight_item_share,
  COALESCE(i.dominant_category,'unknown') AS dominant_category,
  COALESCE(i.seller_state,'unknown') AS seller_state,
+ COALESCE(i.any_seller_state,'unknown') AS any_seller_state,
+ COALESCE(pc.primary_product_category,i.primary_product_category,'unknown') AS primary_product_category,
  i.seller_latitude, i.seller_longitude,
+ i.mean_distance_km, i.max_distance_km,
  COALESCE(i.same_state_seller_share,0) AS same_state_seller_share,
+ COALESCE(i.same_state_item_share,0) AS same_state_item_share,
  COALESCE(p.payment_method_count,0) AS payment_method_count,
  COALESCE(p.maximum_installments,0) AS maximum_installments,
  COALESCE(p.uses_multiple_payments,0) AS uses_multiple_payments,
@@ -189,6 +228,7 @@ SELECT
 FROM public.olist_orders o
 JOIN public.olist_customers c ON c.customer_id=o.customer_id
 LEFT JOIN item_agg i ON i.order_id=o.order_id
+LEFT JOIN primary_category pc ON pc.order_id=o.order_id
 LEFT JOIN payment_agg p ON p.order_id=o.order_id
 LEFT JOIN payment_primary pp ON pp.order_id=o.order_id
 LEFT JOIN zip_geo cg ON cg.zip_code=c.customer_zip_code_prefix
@@ -227,9 +267,10 @@ def haversine_km(frame: pd.DataFrame) -> pd.Series:
 def add_features(frame: pd.DataFrame) -> pd.DataFrame:
     d = frame.copy()
     t = d["order_purchase_timestamp"]
-    d["purchase_month"] = t.dt.month.astype("string")
-    d["purchase_day_of_week"] = t.dt.dayofweek.astype("string")
+    d["purchase_month"] = t.dt.month.astype("Int64")
+    d["purchase_weekday"] = t.dt.dayofweek.astype("Int64")
     d["purchase_hour"] = t.dt.hour.astype("Int64")
+    d["purchase_day_of_week"] = t.dt.dayofweek.astype("string")
     d["purchase_time_of_day"] = pd.cut(
         t.dt.hour, bins=[-1,5,11,17,23],
         labels=["night","morning","afternoon","evening"],
@@ -239,15 +280,22 @@ def add_features(frame: pd.DataFrame) -> pd.DataFrame:
     d["freight_to_product_ratio"] = (
         d["freight_value"]/d["product_revenue"].replace(0,np.nan)
     )
+    d["freight_to_price_ratio"] = (
+        d["total_freight"]/d["total_price"].replace(0,np.nan)
+    )
     d["freight_share_of_total"] = (
         d["freight_value"]/d["total_order_value"].replace(0,np.nan)
     )
     d["estimated_delivery_days"] = (
         d["order_estimated_delivery_date"]-t
     ).dt.total_seconds()/86400
-    d["approval_hours"] = (
+    d["promised_days_from_approval"] = (
+        d["order_estimated_delivery_date"]-d["order_approved_at"]
+    ).dt.total_seconds()/86400
+    d["approval_lag_hours"] = (
         d["order_approved_at"]-t
     ).dt.total_seconds()/3600
+    d["approval_hours"] = d["approval_lag_hours"]
     d["carrier_handoff_days"] = (
         d["order_delivered_carrier_date"]-t
     ).dt.total_seconds()/86400
@@ -261,9 +309,12 @@ def add_features(frame: pd.DataFrame) -> pd.DataFrame:
         d["order_delivered_customer_date"]-d["order_estimated_delivery_date"]
     ).dt.total_seconds()/86400
     d["is_late_delivery"] = (
-        d["order_delivered_customer_date"]>d["order_estimated_delivery_date"]
+        d["order_delivered_customer_date"].dt.normalize()
+        > d["order_estimated_delivery_date"].dt.normalize()
     ).astype("Int64")
     d["seller_customer_distance_km"] = haversine_km(d)
+    d["mean_distance_was_missing"] = d["mean_distance_km"].isna().astype(int)
+    d["max_distance_was_missing"] = d["max_distance_km"].isna().astype(int)
     return d
 
 
@@ -545,76 +596,281 @@ def run_repeat(orders: pd.DataFrame) -> dict[str,Any]:
     return result
 
 
+LATE_CAT = ["customer_state","any_seller_state","primary_product_category"]
+LATE_LOG_NUM = [
+    "total_price","seller_count","total_freight","item_count",
+    "distinct_product_count","total_product_volume_cm3","approval_lag_hours",
+    "freight_to_price_ratio","mean_product_weight_g","max_product_weight_g",
+    "mean_distance_km","max_distance_km","promised_days_from_approval",
+]
+LATE_OTHER_NUM = [
+    "purchase_weekday","purchase_hour","same_state_item_share",
+    "mean_distance_was_missing","max_distance_was_missing",
+]
+
+
+def add_late_target(frame: pd.DataFrame) -> pd.Series:
+    actual_day = pd.to_datetime(frame["order_delivered_customer_date"]).dt.normalize()
+    promised_day = pd.to_datetime(frame["order_estimated_delivery_date"]).dt.normalize()
+    return (actual_day > promised_day).astype(int)
+
+
+def late_preprocessor(min_frequency: int = 20) -> ColumnTransformer:
+    log_pipe = Pipeline([
+        ("imputer",SimpleImputer(strategy="median",add_indicator=True)),
+        ("log",FunctionTransformer(np.log1p,feature_names_out="one-to-one")),
+        ("scale",StandardScaler()),
+    ])
+    other_pipe = Pipeline([
+        ("imputer",SimpleImputer(strategy="median")),
+        ("scale",StandardScaler()),
+    ])
+    cat_pipe = Pipeline([
+        ("imputer",SimpleImputer(strategy="constant",fill_value="unknown")),
+        ("onehot",OneHotEncoder(
+            handle_unknown="infrequent_if_exist",
+            min_frequency=min_frequency,
+        )),
+    ])
+    return ColumnTransformer([
+        ("log_num",log_pipe,LATE_LOG_NUM),
+        ("other_num",other_pipe,LATE_OTHER_NUM),
+        ("categorical",cat_pipe,LATE_CAT),
+    ],sparse_threshold=0.0)
+
+
+def recall_at_budget(y_true: np.ndarray,scores: np.ndarray,budget: float) -> float:
+    y=np.asarray(y_true,dtype=int); p=np.asarray(scores,dtype=float)
+    total=int(y.sum())
+    if total==0: return 0.0
+    k=max(1,int(math.ceil(budget*len(y))))
+    selected=np.argsort(-p,kind="stable")[:k]
+    return float(y[selected].sum()/total)
+
+
+def paired_bootstrap_vs_baseline(
+    y: np.ndarray,model_scores: np.ndarray,baseline_scores: np.ndarray,n_boot: int=1000
+) -> dict[str,Any]:
+    rng=np.random.default_rng(SEED)
+    ap_gap=[]; recall_gap=[]
+    y=np.asarray(y,dtype=int)
+    for _ in range(n_boot):
+        idx=rng.integers(0,len(y),size=len(y))
+        if len(np.unique(y[idx]))<2: continue
+        ap_gap.append(
+            average_precision_score(y[idx],model_scores[idx])
+            - average_precision_score(y[idx],baseline_scores[idx])
+        )
+        recall_gap.append(
+            recall_at_budget(y[idx],model_scores[idx],0.10)
+            - recall_at_budget(y[idx],baseline_scores[idx],0.10)
+        )
+    def summary(values: list[float]) -> dict[str,float]:
+        return {
+            "point_estimate":float(np.mean(values)) if values else float("nan"),
+            "ci95_lower":float(np.quantile(values,.025)) if values else float("nan"),
+            "ci95_upper":float(np.quantile(values,.975)) if values else float("nan"),
+            "share_positive":float(np.mean(np.asarray(values)>0)) if values else float("nan"),
+        }
+    return {
+        "pr_auc_gain_over_promised_days_state_baseline":summary(ap_gap),
+        "recall_at_10pct_gain_over_promised_days_state_baseline":summary(recall_gap),
+        "valid_replicates":len(ap_gap),
+    }
+
+
 def run_late(orders: pd.DataFrame) -> dict[str,Any]:
+    # Match the published project's right-censoring and outcome definition.
     d=orders.loc[
         orders["order_status"].eq("delivered")
+        & orders["order_approved_at"].notna()
         & orders["order_delivered_customer_date"].notna()
         & orders["order_estimated_delivery_date"].notna()
+        & orders["order_delivered_customer_date"].ge(orders["order_purchase_timestamp"])
+        & orders["order_purchase_timestamp"].ge(pd.Timestamp("2017-01-01"))
+        & orders["order_estimated_delivery_date"].le(pd.Timestamp("2018-08-01"))
     ].copy()
-    d["late_target"]=(d["order_delivered_customer_date"]>d["order_estimated_delivery_date"]).astype(int)
+    d["late_target"]=add_late_target(d)
+    d=d.sort_values(["order_purchase_timestamp","order_id"]).reset_index(drop=True)
+    train=d.loc[d["order_purchase_timestamp"]<pd.Timestamp("2018-04-01")].copy()
+    test=d.loc[d["order_purchase_timestamp"]>=pd.Timestamp("2018-04-01")].copy()
 
-    # Predict at checkout only. Actual delivery/carrier/review columns never enter X.
-    train=d.loc[
-        (d["order_purchase_timestamp"]<pd.Timestamp("2018-01-01"))
-        & (d["order_delivered_customer_date"]<pd.Timestamp("2018-01-01"))
-    ].copy()
-    val=d.loc[
-        (d["order_purchase_timestamp"]>=pd.Timestamp("2018-01-01"))
-        & (d["order_purchase_timestamp"]<pd.Timestamp("2018-04-01"))
-        & (d["order_delivered_customer_date"]<pd.Timestamp("2018-04-01"))
-    ].copy()
-    test=d.loc[
-        (d["order_purchase_timestamp"]>=pd.Timestamp("2018-04-01"))
-        & (d["order_purchase_timestamp"]<pd.Timestamp("2018-09-01"))
-    ].copy()
-    cat=LATE_CAT; num=LATE_NUM; cols=cat+num
-    ytr=train["late_target"].to_numpy(dtype=int)
-    yv=val["late_target"].to_numpy(dtype=int)
-    yt=test["late_target"].to_numpy(dtype=int)
-    if min(int(ytr.sum()),int(yv.sum()),int(yt.sum()))<2:
-        raise ValueError("Late-delivery split lacks positive events.")
-    candidates=make_models(cat,num,float(ytr.mean()),repeat=False)
-    validation=[]; fitted={}
-    for name,est in candidates.items():
-        tic=time.perf_counter()
-        est.fit(train[cols],ytr)
-        pred=est.predict_proba(val[cols])[:,1]
-        m=metrics(yv,pred)
-        validation.append({
-            "model":name,"fit_seconds":time.perf_counter()-tic,
-            "pr_auc":m["pr_auc"],"roc_auc":m["roc_auc"],
-            "brier_score":m["brier_score"],
-            "precision_at_10pct":m["top_k"][2]["precision"],
-            "recall_at_10pct":m["top_k"][2]["recall"],
-            "lift_at_10pct":m["top_k"][2]["lift"],
-        })
-        fitted[name]=est
-    table=pd.DataFrame(validation).sort_values(["roc_auc","pr_auc"],ascending=False)
-    selected=str(table.iloc[0]["model"])
-    dev=pd.concat([train,val],ignore_index=True)
-    final=candidates[selected]
-    final.fit(dev[cols],dev["late_target"].to_numpy(dtype=int))
-    scores=final.predict_proba(test[cols])[:,1]
-    result={
-        "selected_model":selected,
-        "selection_metric":"validation ROC-AUC (PR-AUC secondary)",
-        "validation_comparison":table.to_dict(orient="records"),
-        "train":{"rows":len(train),"events":int(ytr.sum()),"prevalence":float(ytr.mean())},
-        "validation":{"rows":len(val),"events":int(yv.sum()),"prevalence":float(yv.mean())},
-        "test":{"start":str(test["order_purchase_timestamp"].min()),"end":str(test["order_purchase_timestamp"].max()),"rows":len(test),"events":int(yt.sum()),"prevalence":float(yt.mean())},
-        "test_metrics":metrics(yt,scores),
-        "test_confidence_intervals":bootstrap_ci(yt,scores,test["customer_unique_id"].astype(str).to_numpy()),
-        "predictors":cols,
-        "explicitly_excluded":["order_delivered_customer_date","order_delivered_carrier_date","delivery_days","carrier_to_customer_days","delivery_variance_days","is_late_delivery","review_score","review_answer_timestamp"],
-        "reference":{
-            "repository":"eQuaEnoo/olist-ecommerce-analysis",
-            "test_roc_auc":0.704,"test_roc_auc_ci95":[0.692,0.717],
-            "test_pr_auc":0.091,"published_prevalence":0.044,
-            "top10_late_capture":0.232,"top10_lift":2.3,
-            "qualification":"Public project notes exploratory feature/split choices used full history including test period; our selection uses only pre-test validation.",
-        },
+    # Public model selection: five expanding time folds with a 2,000-order label-availability gap.
+    X_train=train[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
+    y_train=train["late_target"].to_numpy(dtype=int)
+    X_test=test[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM].copy()
+    y_test=test["late_target"].to_numpy(dtype=int)
+    if min(int(y_train.sum()),int(y_test.sum()))<2:
+        raise ValueError("Late-delivery task has too few positive events.")
+    cv=TimeSeriesSplit(n_splits=5,gap=2000)
+
+    def recall10_scorer(estimator: Any,X: pd.DataFrame,y: np.ndarray) -> float:
+        pred=estimator.predict_proba(X)[:,1]
+        return recall_at_budget(y,pred,.10)
+
+    common_pre=late_preprocessor(min_frequency=20)
+    candidates={
+        "published_logistic_regression":Pipeline([
+            ("pre",common_pre),
+            ("clf",LogisticRegression(
+                C=0.15728326259078687,penalty="l1",class_weight=None,
+                solver="liblinear",max_iter=3000,random_state=SEED,
+            )),
+        ]),
+        "published_random_forest":Pipeline([
+            ("pre",late_preprocessor(min_frequency=100)),
+            ("clf",RandomForestClassifier(
+                n_estimators=300,max_depth=12,min_samples_leaf=18,
+                max_features="sqrt",class_weight="balanced_subsample",
+                n_jobs=2,random_state=SEED,
+            )),
+        ]),
+        "published_hist_gradient_boosting":Pipeline([
+            ("pre",late_preprocessor(min_frequency=100)),
+            ("clf",HistGradientBoostingClassifier(
+                learning_rate=0.01351182947645082,
+                max_iter=395,max_leaf_nodes=27,min_samples_leaf=227,
+                l2_regularization=4.86964094152089,max_features=0.4371880036934016,
+                early_stopping=False,random_state=SEED,
+            )),
+        ]),
     }
-    return safe_json(result)
+    if LGBMClassifier is not None:
+        candidates["our_regularized_lightgbm"]=Pipeline([
+            ("pre",late_preprocessor(min_frequency=100)),
+            ("clf",LGBMClassifier(
+                objective="binary",n_estimators=500,learning_rate=0.025,
+                num_leaves=7,max_depth=3,min_child_samples=100,
+                reg_alpha=1.0,reg_lambda=10.0,
+                colsample_bytree=0.85,subsample=0.85,subsample_freq=1,
+                class_weight=None,n_jobs=2,verbosity=-1,random_state=SEED,
+            )),
+        ])
+
+    cv_rows=[]
+    fold_scores={}
+    for name,model in candidates.items():
+        cv_result=cross_validate(
+            model,X_train,y_train,cv=cv,n_jobs=1,
+            scoring={
+                "pr_auc":"average_precision",
+                "roc_auc":"roc_auc",
+                "recall_at_10pct":recall10_scorer,
+            },
+            return_train_score=False,error_score="raise",
+        )
+        fold_scores[name]=np.asarray(cv_result["test_pr_auc"],dtype=float)
+        cv_rows.append({
+            "model":name,
+            "cv_pr_auc_mean":float(np.mean(cv_result["test_pr_auc"])),
+            "cv_pr_auc_std":float(np.std(cv_result["test_pr_auc"])),
+            "cv_roc_auc_mean":float(np.mean(cv_result["test_roc_auc"])),
+            "cv_recall_at_10pct_mean":float(np.mean(cv_result["test_recall_at_10pct"])),
+            "fold_pr_auc":fold_scores[name].tolist(),
+        })
+    cv_table=pd.DataFrame(cv_rows).sort_values("cv_pr_auc_mean",ascending=False).reset_index(drop=True)
+
+    # Keep the published pre-registered one-standard-error/four-of-five rule.
+    lr_name="published_logistic_regression"
+    challengers=[]
+    for row in cv_rows:
+        name=row["model"]
+        if name==lr_name: continue
+        diff=fold_scores[name]-fold_scores[lr_name]
+        se=float(np.std(diff,ddof=1)/np.sqrt(len(diff)))
+        passes=bool((diff>0).sum()>=4 and diff.mean()>se)
+        if passes: challengers.append((row["cv_pr_auc_mean"],name,float(diff.mean()),se,int((diff>0).sum())))
+    selected=lr_name if not challengers else sorted(challengers,reverse=True)[0][1]
+
+    # Apply same 2,000-order gap at the final test boundary.
+    fit_n=len(train)-2000
+    if fit_n<=0: raise ValueError("Final training population too small for 2,000-row gap.")
+    train_fit=train.iloc[:fit_n].copy()
+    final_model=candidates[selected]
+    final_model.fit(train_fit[LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM],train_fit["late_target"].to_numpy(dtype=int))
+    model_scores=final_model.predict_proba(X_test)[:,1]
+
+    # Operational baseline: logistic regression using only promise window and customer state.
+    baseline_pre=ColumnTransformer([
+        ("days",Pipeline([
+            ("imputer",SimpleImputer(strategy="median")),
+            ("log",FunctionTransformer(np.log1p,feature_names_out="one-to-one")),
+            ("scale",StandardScaler()),
+        ]),["promised_days_from_approval"]),
+        ("state",OneHotEncoder(
+            handle_unknown="infrequent_if_exist",min_frequency=100
+        ),["customer_state"]),
+    ],sparse_threshold=0.0)
+    baseline=Pipeline([
+        ("pre",baseline_pre),
+        ("clf",LogisticRegression(max_iter=1000,random_state=SEED)),
+    ])
+    baseline.fit(
+        train_fit[["promised_days_from_approval","customer_state"]],
+        train_fit["late_target"].to_numpy(dtype=int),
+    )
+    baseline_scores=baseline.predict_proba(
+        X_test[["promised_days_from_approval","customer_state"]]
+    )[:,1]
+    random_scores=np.random.default_rng(SEED).random(len(test))
+
+    test_result={
+        "selected_model":metrics(y_test,model_scores),
+        "promised_days_plus_customer_state_baseline":metrics(y_test,baseline_scores),
+        "random_baseline":metrics(y_test,random_scores),
+    }
+    pair_ci=paired_bootstrap_vs_baseline(y_test,model_scores,baseline_scores)
+
+    return safe_json({
+        "selected_model":selected,
+        "selection_rule":"5-fold expanding TimeSeriesSplit, gap=2,000 orders; complex challengers replace Logistic Regression only if they beat it on at least four folds and mean paired gain exceeds one standard error.",
+        "feature_population":{
+            "source_rows":int(len(orders)),
+            "eligible_rows":int(len(d)),
+            "late_events":int(d["late_target"].sum()),
+            "late_rate":float(d["late_target"].mean()),
+            "training_rows_before_gap":int(len(train)),
+            "training_late_events":int(train["late_target"].sum()),
+            "test_rows":int(len(test)),
+            "test_late_events":int(test["late_target"].sum()),
+            "test_late_rate":float(test["late_target"].mean()),
+            "test_start":str(test["order_purchase_timestamp"].min()),
+            "test_end":str(test["order_purchase_timestamp"].max()),
+            "censoring_rule":"Estimated delivery date on or before 2018-08-01; this excludes orders whose promised delivery outcome may be right-censored by the Olist extract ending 2018-08-31.",
+            "target_rule":"Delivered calendar date is later than promised calendar date; delivery on the promised date counts as on-time.",
+        },
+        "final_fit":{
+            "rows":int(len(train_fit)),
+            "last_fit_purchase_timestamp":str(train_fit["order_purchase_timestamp"].max()),
+            "excluded_order_gap":2000,
+        },
+        "validation_cv":cv_table.to_dict(orient="records"),
+        "challengers_passing_selection_rule":[
+            {"model":x[1],"mean_paired_pr_auc_gain":x[2],"standard_error":x[3],"folds_won":x[4]}
+            for x in challengers
+        ],
+        "test_metrics":test_result,
+        "paired_bootstrap_vs_baseline":pair_ci,
+        "feature_columns":LATE_CAT+LATE_LOG_NUM+LATE_OTHER_NUM,
+        "excluded_after_approval_or_unknown_availability":[
+            "order_delivered_customer_date","order_delivered_carrier_date",
+            "delivery_days","carrier_to_customer_days","delivery_variance_days",
+            "is_late_delivery","review_score","review_answer_timestamp",
+            "payment_type","payment_installments","payment_value",
+        ],
+        "public_reference":{
+            "repository":"JustJay7/olist-late-delivery",
+            "test_pr_auc":0.1260767394450496,
+            "test_roc_auc":0.7606430505863395,
+            "test_prevalence":0.04106314161158768,
+            "recall_at_10pct":0.3607305936073059,
+            "precision_at_10pct":0.14807872539831302,
+            "baseline_pr_auc":0.10939549535275107,
+            "baseline_roc_auc":0.7326947960562339,
+            "bootstrap_pr_auc_gain_ci95":[0.006222316586191718,0.026826159008973047],
+            "qualification":"Its raw population, censoring rule, date-level target, approval-time features, temporal CV gap, test dates and test labels are reproduced from the published workflow and its stated Olist table counts.",
+        },
+    })
 
 
 def forecast_metrics(actual: np.ndarray,pred: np.ndarray,scale: float) -> dict[str,float]:
