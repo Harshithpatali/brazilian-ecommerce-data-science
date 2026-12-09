@@ -168,7 +168,7 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Second-purchase propensity v6 rebuild"
+            echo "## Subsequent repeat-purchase propensity v6 rebuild"
             echo "- Branch: ${GITHUB_REF_NAME}"
             echo "- Database preflight, SQL validation, model training, artifact verification and commit are executed as separate stages."
             if [[ -f models/model_metadata.json ]]; then
