@@ -142,9 +142,40 @@ def binary_metrics(y: np.ndarray, scores: np.ndarray, dates: pd.Series) -> dict[
     }
 
 
-def _group_sizes(dates: pd.Series) -> np.ndarray:
-    ordered = dates.reset_index(drop=True)
-    return ordered.groupby(ordered, sort=True).size().to_numpy(dtype=int)
+def _ranker_query_order(
+    dates: pd.Series,
+    max_query_size: int = 8_000,
+    seed: int = SEED,
+) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Build deterministic random subqueries inside each month.
+
+    LightGBM limits an individual ranking query to 10,000 rows. The full-month
+    campaign ranking is still used for final evaluation; training/early-stopping
+    queries are reproducible within-month partitions of at most 8,000 rows.
+    """
+    if max_query_size < 1 or max_query_size > 10_000:
+        raise ValueError("max_query_size must be between 1 and 10,000")
+    normalized = pd.to_datetime(pd.Series(dates), errors="coerce").dt.normalize().reset_index(drop=True)
+    if normalized.isna().any():
+        raise ValueError("Ranking dates contain missing or invalid values")
+    rng = np.random.default_rng(seed)
+    ordered_indices: list[int] = []
+    groups: list[int] = []
+    for date in sorted(normalized.unique()):
+        cohort_indices = np.flatnonzero(normalized.to_numpy() == date)
+        rng.shuffle(cohort_indices)
+        for start in range(0, len(cohort_indices), max_query_size):
+            chunk = cohort_indices[start:start + max_query_size]
+            ordered_indices.extend(chunk.tolist())
+            groups.append(len(chunk))
+    order = np.asarray(ordered_indices, dtype=int)
+    sizes = np.asarray(groups, dtype=int)
+    if len(order) != len(normalized) or sizes.sum() != len(normalized):
+        raise RuntimeError("Ranking query partitions do not cover every row exactly once")
+    if (sizes > 10_000).any():
+        raise RuntimeError("A LightGBM ranking query exceeded 10,000 rows")
+    return order, sizes
 
 
 def run_prediction_benchmark() -> dict[str, Any]:
@@ -247,15 +278,27 @@ def run_prediction_benchmark() -> dict[str, Any]:
     validation_dates = validation["snapshot_date"]
     for name, (model, is_ranker) in candidates.items():
         if is_ranker:
+            train_order, train_groups = _ranker_query_order(train_dates, seed=SEED)
+            validation_order, validation_groups = _ranker_query_order(
+                validation_dates, seed=SEED + 1
+            )
             model.fit(
-                X_train, y_train,
-                group=_group_sizes(train_dates),
-                eval_set=[(X_validation, y_validation)],
-                eval_group=[_group_sizes(validation_dates)],
+                X_train.iloc[train_order],
+                y_train[train_order],
+                group=train_groups,
+                eval_set=[(
+                    X_validation.iloc[validation_order],
+                    y_validation[validation_order],
+                )],
+                eval_group=[validation_groups],
                 eval_at=[5, 10, 20],
                 callbacks=[early_stopping(80, verbose=False)],
             )
-            scores = np.asarray(model.predict(X_validation), dtype=float)
+            ordered_scores = np.asarray(
+                model.predict(X_validation.iloc[validation_order]), dtype=float
+            )
+            scores = np.empty(len(validation), dtype=float)
+            scores[validation_order] = ordered_scores
         elif name == "lightgbm_shallow_classifier":
             model.fit(
                 X_train, y_train,
