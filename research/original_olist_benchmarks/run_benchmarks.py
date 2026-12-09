@@ -413,9 +413,9 @@ def purged_split(data: pd.DataFrame, time_col: str) -> tuple[np.ndarray,np.ndarr
     test = np.flatnonzero(test_mask.to_numpy())
     if min(len(train),len(val),len(test))==0:
         raise ValueError("Purged chronological split is empty.")
-    if dates.iloc[train].max()+h>dates.iloc[val].min():
+    if dates.iloc[train].max()+HORIZON>dates.iloc[val].min():
         raise RuntimeError("Train labels cross validation boundary.")
-    if dates.iloc[val].max()+h>dates.iloc[test].min():
+    if dates.iloc[val].max()+HORIZON>dates.iloc[test].min():
         raise RuntimeError("Validation labels cross test boundary.")
     periods = {
         "train_start":str(dates.iloc[train].min()),
