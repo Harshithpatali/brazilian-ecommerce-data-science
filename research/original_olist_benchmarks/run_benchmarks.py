@@ -450,9 +450,10 @@ def make_models(cat: list[str], num: list[str], pos_rate: float, repeat: bool) -
         "published_logistic_regression":Pipeline([
             ("prep",preprocessor(cat,num,True)),
             ("model",LogisticRegression(
-                C=0.001 if repeat else 0.1,
+                alpha=1.0/(0.001 if repeat else 0.1),
+                l1_ratio=0.0,
                 max_iter=4000,class_weight="balanced",
-                solver="liblinear",random_state=SEED,
+                solver="auto",random_state=SEED,
             )),
         ]),
         "published_random_forest":Pipeline([
@@ -727,8 +728,9 @@ def run_late(orders: pd.DataFrame) -> dict[str,Any]:
         "published_logistic_regression":Pipeline([
             ("pre",common_pre),
             ("clf",LogisticRegression(
-                C=0.15728326259078687,penalty="l1",class_weight=None,
-                solver="liblinear",max_iter=3000,random_state=SEED,
+                alpha=1.0/0.15728326259078687,l1_ratio=1.0,
+                class_weight=None,solver="auto",max_iter=3000,
+                random_state=SEED,
             )),
         ]),
         "published_random_forest":Pipeline([
