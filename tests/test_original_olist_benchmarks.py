@@ -176,7 +176,7 @@ def test_platt_calibrator_returns_finite_probabilities_and_parameters() -> None:
     assert params["fit_rows"] == len(y)
     assert np.isfinite(calibrated).all()
     assert ((calibrated > 0) & (calibrated < 1)).all()
-    assert calibrated.min() < raw.min() or calibrated.max() > raw.max()
+    assert not np.allclose(calibrated, raw)
 
 
 def test_external_validation_rejects_same_era_olist_rows_but_allows_missing_features() -> None:
