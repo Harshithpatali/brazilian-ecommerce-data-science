@@ -179,7 +179,7 @@ def render() -> None:
     cards = [
         ("Experimental Challenger", metadata.get("selected_model", "N/A"), "Existing trained artifact; not the campaign-ranking default", "blue"),
         ("Latest Snapshot", str(latest_date.date()), "Historical prediction population", "violet"),
-        ("Average Repeat Probability", f"{latest['repeat_purchase_probability'].mean():.2%}", "Latest snapshot", "teal"),
+        ("Experimental Model Avg. Probability", f"{latest['repeat_purchase_probability'].mean():.2%}", "Comparator only; not used for campaign rank", "teal"),
         ("Eligible Customers", f"{len(latest):,}", "Latest historical cohort", "amber"),
     ]
     for column, (label, value, help_text, accent) in zip(columns, cards):
@@ -189,8 +189,8 @@ def render() -> None:
     test_metrics = metadata["test_metrics"]
     baseline = metadata.get("dummy_baseline", {})
     section_title(
-        "Final chronological test evaluation",
-        "The selected model and calibrator were frozen before the final holdout. Campaign capacity metrics rank customers within each monthly cohort.",
+        "Existing challenger — frozen v6 holdout evaluation",
+        "Historical evaluation of the previously trained full-feature artifact. This does not override the newer training-only frequency-baseline decision or use the holdout for the new diagnostics.",
     )
     metric_columns = st.columns(4)
     values = [
@@ -328,8 +328,8 @@ def render() -> None:
 
     comparison = load_comparison()
     section_title(
-        "Candidate model comparison",
-        "Models are ranked by expanding-window cross-validation PR-AUC for the minority repeat-purchase event; the final test set is not used for selection.",
+        "Original v6 model-selection record",
+        "This comparison belongs to the existing trained-model pipeline. The newer four-fold ablation above is the current campaign-ranking decision and keeps lifetime frequency as the benchmark.",
     )
     if not comparison.empty:
         show = [c for c in ["model", "cv_repeat_purchase_pr_auc", "selected", "best_params"] if c in comparison.columns]
