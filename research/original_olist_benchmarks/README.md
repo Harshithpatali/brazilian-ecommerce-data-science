@@ -115,10 +115,23 @@ With seed `20261210`, the regularized LightGBM challenger beat the original L1 L
 
 | Scenario | LightGBM PR-AUC gain vs L1 Logistic | Brier score reduction |
 |---|---:|---:|
-| Stable | 8.9% | 0.00060 |
-| Prevalence shift | 6.6% | 0.00096 |
-| Covariate drift | 18.2% | 0.00445 |
-| Concept drift | 22.9% | 0.00454 |
+| Stable | 22.2% | 0.00149 |
+| Prevalence shift | 10.5% | 0.00143 |
+| Covariate drift | 23.2% | 0.00574 |
+| Concept drift | 25.8% | 0.00515 |
+
+
+
+The successful GitHub Actions run (seed `20261210`) reported the following raw ranking and probability metrics:
+
+| Scenario | L1 Logistic PR-AUC | LightGBM PR-AUC | L1 Logistic Brier | LightGBM Brier | LightGBM recall@10% |
+|---|---:|---:|---:|---:|---:|
+| Stable | 0.1930 | 0.2358 | 0.06817 | 0.06669 | 32.69% |
+| Prevalence shift | 0.2899 | 0.3205 | 0.10886 | 0.10743 | 29.17% |
+| Covariate drift | 0.3656 | 0.4504 | 0.11809 | 0.11234 | 33.16% |
+| Concept drift | 0.3308 | 0.4161 | 0.11730 | 0.11215 | 31.68% |
+
+Platt scaling was **not uniformly beneficial**: on the stable scenario the Logistic Regression Brier score moved from 0.06817 to 0.06832 and ECE from 0.0058 to 0.0107. On the three shifted scenarios its Brier/ECE diagnostics improved modestly. This is why the report retains both raw and calibrated scores rather than assuming calibration always helps.
 
 This promotes LightGBM as the **synthetic stress-test winner**, not as a replacement for the model trained on actual Olist orders. The simulated labels are generated from an explicit mechanism, and that mechanism may favor nonlinear models. The real-data model remains selected using the original chronological Olist CV rule and untouched Olist test. Only a LightGBM challenger that also passes that real-data selection rule and improves the locked real Olist test may replace the real-data model.
 
