@@ -47,14 +47,27 @@ jobs:
             "scikit-learn>=1.5,<2" "xgboost>=2.1,<4" \
             "lightgbm>=4.5,<5" "statsmodels>=0.14,<1" "pytest>=8,<9"
 
-      - name: Compile benchmark
-        run: python -m py_compile research/original_olist_benchmarks/run_benchmarks.py
+      - name: Compile benchmark and synthetic evaluator
+        run: |
+          python -m py_compile research/original_olist_benchmarks/run_benchmarks.py
+          python -m py_compile research/original_olist_benchmarks/generate_synthetic_late_delivery.py
+          python -m py_compile research/original_olist_benchmarks/evaluate_late_delivery_external.py
 
       - name: Run focused tests
         run: python -m pytest -q tests/test_original_olist_benchmarks.py
 
       - name: Run original Olist raw-source benchmarks
         run: python research/original_olist_benchmarks/run_benchmarks.py
+
+      - name: Generate synthetic later-period scenarios
+        run: python research/original_olist_benchmarks/generate_synthetic_late_delivery.py
+
+      - name: Evaluate frozen Olist model on synthetic scenarios
+        run: |
+          python research/original_olist_benchmarks/evaluate_late_delivery_external.py \
+            --features reports/original_olist_benchmarks/synthetic_late_delivery_external.csv.gz \
+            --source-name "Synthetic temporal stress-test data (not real external data)" \
+            --source-url "https://github.com/Harshithpatali/brazilian-ecommerce-data-science/tree/main/research/original_olist_benchmarks"
 
       - name: Upload benchmark outputs
         uses: actions/upload-artifact@v4

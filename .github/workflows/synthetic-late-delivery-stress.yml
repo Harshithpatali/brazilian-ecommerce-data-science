@@ -1,0 +1,62 @@
+name: Synthetic late-delivery temporal stress test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/synthetic-late-delivery-stress.yml"
+      - "research/original_olist_benchmarks/generate_synthetic_late_delivery.py"
+      - "tests/test_synthetic_late_delivery.py"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/synthetic-late-delivery-stress.yml"
+      - "research/original_olist_benchmarks/generate_synthetic_late_delivery.py"
+      - "tests/test_synthetic_late_delivery.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-stress-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install benchmark dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "numpy>=1.26,<3" "pandas>=2.2,<3" \
+            "scikit-learn>=1.10,<2" "lightgbm>=4.5,<5" "packaging>=24,<27" \
+            "SQLAlchemy>=2,<3" "psycopg[binary]>=3.2,<4" "python-dotenv>=1,<2" \
+            "statsmodels>=0.14,<1" "pytest>=8,<9"
+
+      - name: Compile synthetic experiment
+        run: |
+          python -m py_compile research/original_olist_benchmarks/generate_synthetic_late_delivery.py
+          python -m py_compile research/original_olist_benchmarks/evaluate_late_delivery_external.py
+
+      - name: Run generator integrity tests
+        run: python -m pytest -q tests/test_synthetic_late_delivery.py
+
+      - name: Generate synthetic later-period orders and compare models
+        run: python research/original_olist_benchmarks/generate_synthetic_late_delivery.py
+
+      - name: Upload synthetic dataset and stress report
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-late-delivery-stress-${{ github.sha }}
+          path: |
+            reports/original_olist_benchmarks/synthetic_late_delivery_external.csv.gz
+            reports/original_olist_benchmarks/synthetic_late_delivery_stress_report.json
+          if-no-files-found: error
+          retention-days: 30

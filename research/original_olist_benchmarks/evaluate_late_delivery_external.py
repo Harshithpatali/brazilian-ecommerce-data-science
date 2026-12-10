@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,6 +28,8 @@ def read_frame(path: Path) -> pd.DataFrame:
         return pd.read_parquet(path)
     if suffix == ".csv":
         return pd.read_csv(path)
+    if path.name.lower().endswith(".csv.gz"):
+        return pd.read_csv(path, compression="gzip")
     raise ValueError("Input must be CSV or Parquet.")
 
 
@@ -61,8 +64,25 @@ def main() -> None:
     calibrated_scores = apply_platt_calibrator(
         raw_scores, artifact["platt_parameters"]
     )
+    scenario_reports = {}
+    if "synthetic_scenario" in frame.columns:
+        for scenario, indices in frame.groupby("synthetic_scenario", sort=True).groups.items():
+            idx = np.asarray(list(indices), dtype=int)
+            scenario_reports[str(scenario)] = {
+                "rows": int(len(idx)),
+                "events": int(y[idx].sum()),
+                "prevalence": float(y[idx].mean()),
+                "selected_model_raw": metrics(y[idx], raw_scores[idx]),
+                "selected_model_calibrated": metrics(y[idx], calibrated_scores[idx]),
+                "raw_calibration": calibration_diagnostics(y[idx], raw_scores[idx]),
+                "calibrated_calibration": calibration_diagnostics(y[idx], calibrated_scores[idx]),
+            }
+    is_synthetic = "synthetic_scenario" in frame.columns
     report = {
-        "evaluation_type": "frozen external temporal validation",
+        "evaluation_type": (
+            "synthetic temporal stress test; not real external validation"
+            if is_synthetic else "frozen external temporal validation"
+        ),
         "source_name": args.source_name,
         "source_url": args.source_url,
         "rows": int(len(frame)),
@@ -77,8 +97,14 @@ def main() -> None:
         "selected_model_calibrated": metrics(y, calibrated_scores),
         "raw_calibration": calibration_diagnostics(y, raw_scores),
         "calibrated_calibration": calibration_diagnostics(y, calibrated_scores),
+        "synthetic_scenario_results": scenario_reports,
+        "synthetic_labels_match_delivery_dates": (
+            bool(np.array_equal(y, frame["late_target"].to_numpy(dtype=int)))
+            if is_synthetic and "late_target" in frame.columns else None
+        ),
         "limitations": [
             "This script evaluates but does not retrain, retune, or recalibrate the frozen model.",
+            "Synthetic data are simulated and cannot establish real-world generalization.",
             "The input must contain only delivered orders with complete actual and promised delivery dates.",
             "All model predictors must be available at order approval; validate source lineage before evaluation.",
             "A later calendar period alone does not guarantee population comparability; document source, geography, marketplace, and feature definitions.",
