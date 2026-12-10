@@ -85,3 +85,53 @@ CSV is also supported. The file must contain the trained model's feature columns
 The evaluator loads the frozen model and Platt parameters, calculates the outcome from actual versus promised calendar delivery dates, and reports raw and calibrated performance. It does not retrain, retune, or recalibrate. Validate that every predictor was genuinely available at approval in the external source before running it.
 
 **Current limitation:** no qualifying independent post-August-2018 order-level dataset with approval-time predictors and both promised and actual delivery dates has been supplied or verified. Consequently, external temporal validation remains pending; the evaluator is ready, but no external result should be claimed until a suitable source is acquired and its provenance and feature lineage are audited.
+
+
+## Synthetic temporal stress test (portfolio-only)
+
+Because no independent later-period order-level dataset is available, this repository also generates a **synthetic** later-period dataset. It is not presented as real external validation. The purpose is to test the feature pipeline, calibration diagnostics, and model ranking under controlled distribution changes.
+
+Run:
+
+```bash
+python research/original_olist_benchmarks/generate_synthetic_late_delivery.py
+```
+
+The deterministic generator creates:
+- 30,000 synthetic development orders and 7,000 separate calibration orders.
+- 40,000 generated later-period orders (10,000 per scenario) in a compressed CSV.
+- A JSON report comparing the original L1 Logistic Regression architecture, regularized LightGBM, and HistGradientBoosting.
+- Raw and Platt-calibrated probability diagnostics for each scenario.
+
+The scenarios are:
+1. **Stable:** the same simulated outcome mechanism and feature distribution.
+2. **Prevalence shift:** a higher simulated baseline late-delivery rate.
+3. **Covariate drift:** changed state/category mix, longer-distance distribution, and a shifted baseline.
+4. **Concept drift:** changed relationships between operational features and late-delivery outcomes.
+
+### Synthetic challenger result
+
+With seed `20261210`, the regularized LightGBM challenger beat the original L1 Logistic Regression architecture on PR-AUC in all four generated scenarios and had a lower Brier score in all four. The observed relative PR-AUC gains in the reproducible run were approximately:
+
+| Scenario | LightGBM PR-AUC gain vs L1 Logistic | Brier score reduction |
+|---|---:|---:|
+| Stable | 8.9% | 0.00060 |
+| Prevalence shift | 6.6% | 0.00096 |
+| Covariate drift | 18.2% | 0.00445 |
+| Concept drift | 22.9% | 0.00454 |
+
+This promotes LightGBM as the **synthetic stress-test winner**, not as a replacement for the model trained on actual Olist orders. The simulated labels are generated from an explicit mechanism, and that mechanism may favor nonlinear models. The real-data model remains selected using the original chronological Olist CV rule and untouched Olist test. Only a LightGBM challenger that also passes that real-data selection rule and improves the locked real Olist test may replace the real-data model.
+
+### Score the frozen Olist model against the generated scenarios
+
+The original Olist benchmark workflow now:
+1. Trains and saves the model/calibrator on the actual Olist source data.
+2. Generates the four synthetic later-period scenarios.
+3. Scores the frozen Olist model on the generated rows without retraining or recalibrating.
+4. Uploads the synthetic data, synthetic model-comparison report, and frozen-model stress report as a GitHub Actions artifact.
+
+The frozen-model result is explicitly labelled **synthetic temporal stress test; not real external validation**. It can reveal whether the actual Olist-trained model is brittle under the simulated conditions, but it cannot establish performance on real future orders.
+
+Calibration is also treated as an empirical question: Platt scaling is fitted on the stable synthetic calibration partition, and raw versus calibrated Brier/ECE values are reported separately in each scenario. Do not assume calibration improves under shift.
+
+The generated CSV includes the delivery outcome label for audit, but the model feature list contains only approval-time predictors. The label is independently reconstructed from the generated actual and promised delivery dates, and the integrity tests verify that they agree.
