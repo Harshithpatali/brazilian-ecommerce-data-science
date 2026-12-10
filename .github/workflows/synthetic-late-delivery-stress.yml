@@ -38,7 +38,7 @@ jobs:
           pip install "numpy>=1.26,<3" "pandas>=2.2,<3" \
             "scikit-learn>=1.10,<2" "lightgbm>=4.5,<5" "packaging>=24,<27" \
             "SQLAlchemy>=2,<3" "psycopg[binary]>=3.2,<4" "python-dotenv>=1,<2" \
-            "statsmodels>=0.14,<1"
+            "statsmodels>=0.14,<1" "pytest>=8,<9"
 
       - name: Compile synthetic experiment
         run: |
