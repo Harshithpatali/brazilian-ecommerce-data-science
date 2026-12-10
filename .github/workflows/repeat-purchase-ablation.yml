@@ -1,25 +1,18 @@
-name: Second-purchase temporal feature ablation
+name: Repeat-purchase training-only diagnostics
 
 on:
+  push:
+    branches:
+      - research/repeat-purchase-diagnostics
   workflow_dispatch:
-    inputs:
-      model_family:
-        description: Candidate model family for the training-only ablation
-        required: true
-        type: choice
-        default: logistic_regression
-        options:
-          - logistic_regression
-          - hist_gradient_boosting
-          - xgboost
 
 permissions:
   contents: read
 
 jobs:
-  ablation:
+  diagnostics:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,14 +23,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-      - name: Run focused tests
+      - name: Run focused temporal and diagnostics tests
         run: pytest -q tests/test_temporal_splits.py tests/test_repeat_purchase_ablation.py
-      - name: Run training-only feature ablation
-        run: python scripts/run_repeat_purchase_ablation.py --models "${{ inputs.model_family }}"
-      - name: Upload temporal CV report
+      - name: Run training-only feature ablation and uncertainty analysis
+        run: python scripts/run_repeat_purchase_ablation.py --bootstrap 200 --seed 20261210
+      - name: Upload fold-level and summary reports
         uses: actions/upload-artifact@v4
         with:
-          name: repeat-purchase-temporal-ablation
-          path: reports/model_research/repeat_purchase_ablation_cv.csv
+          name: repeat-purchase-training-only-diagnostics
+          path: |
+            reports/model_research/repeat_purchase_ablation_folds.csv
+            reports/model_research/repeat_purchase_ablation_summary.csv
           if-no-files-found: error
           retention-days: 30
