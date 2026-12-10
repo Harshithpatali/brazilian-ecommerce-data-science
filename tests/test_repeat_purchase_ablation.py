@@ -37,7 +37,6 @@ def test_monthly_capacity_is_applied_separately_to_each_snapshot_month():
     target = np.array([1, 0, 0, 0, 0, 1, 0, 0])
     scores = np.array([0.9, 0.8, 0.7, 0.6, 0.9, 0.8, 0.7, 0.6])
     result = capacity_metrics(frame, target, scores)
-    assert result["precision_25pct"] if "precision_25pct" in result else True
     assert result["precision_5pct"] == 1.0
     assert result["recall_5pct"] == 1.0
     assert result["precision_10pct"] == 1.0
@@ -68,7 +67,6 @@ def test_frequency_baseline_scaling_is_fitted_on_training_rows_only():
     model.fit(train, np.array([1, 1, 0, 0]))
     assert model.center_ == float(np.median(np.log1p(train[ANCHOR].to_numpy())))
     assert model.scale_ > 0
-    # A value outside the training range remains rank-distinguishable.
     low = model.predict_proba(pd.DataFrame({ANCHOR: [4]}))[0, 0]
     high = model.predict_proba(future)[0, 0]
     assert high > low
