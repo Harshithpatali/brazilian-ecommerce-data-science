@@ -7,7 +7,7 @@ cluster bootstrap intervals quantify uncertainty within each validation fold.
 from __future__ import annotations
 
 import argparse
-import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -19,11 +19,14 @@ from sklearn.metrics import average_precision_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from src.features.churn_features import FEATURE_COLS
 from src.models.baselines import UnivariateRepeatPurchaseBaseline
 from src.models.train_churn import DATA, chronological_partition_indices, make_date_grouped_splits
 
-ROOT = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = ROOT / "reports" / "model_research"
 FOLD_OUTPUT = OUTPUT_DIR / "repeat_purchase_ablation_folds.csv"
 SUMMARY_OUTPUT = OUTPUT_DIR / "repeat_purchase_ablation_summary.csv"
@@ -90,7 +93,9 @@ def _build_estimator(model_name: str):
 def _repeat_scores(model, X: pd.DataFrame, model_name: str) -> np.ndarray:
     probabilities = model.predict_proba(X)
     # The fitted classifiers learn SQL churned=1; repeat purchase is churned=0.
-    return probabilities[:, 0] if model_name == "lifetime_frequency_only" else 1.0 - probabilities[:, 1]
+    if model_name == "lifetime_frequency_only":
+        return probabilities[:, 0]
+    return 1.0 - probabilities[:, 1]
 
 
 def capacity_metrics(frame: pd.DataFrame, target: np.ndarray, scores: np.ndarray) -> dict[str, float]:
@@ -102,7 +107,6 @@ def capacity_metrics(frame: pd.DataFrame, target: np.ndarray, scores: np.ndarray
     selected_rows = {capacity: 0 for capacity in CAPACITIES}
     total_events = int(scored["target"].sum())
     for _, cohort in scored.groupby("snapshot_date", sort=True):
-        n = max(1, int(np.ceil(len(cohort) * max(CAPACITIES))))
         order = np.argsort(-cohort["score"].to_numpy(), kind="mergesort")
         for capacity in CAPACITIES:
             take = max(1, int(np.ceil(len(cohort) * capacity)))
@@ -189,10 +193,9 @@ def run(n_bootstrap: int = 200, seed: int = 20261210) -> tuple[pd.DataFrame, pd.
     if not frame["churned"].isin([0, 1]).all():
         raise SystemExit("churned must contain only binary 0/1 labels.")
 
-    train_idx, _, _, periods = chronological_partition_indices(frame["snapshot_date"])
+    train_idx, _, _, _ = chronological_partition_indices(frame["snapshot_date"])
     train = frame.iloc[train_idx].reset_index(drop=True)
     y_churned = train["churned"].astype(int)
-    y_repeat = 1 - y_churned.to_numpy()
     dates = train["snapshot_date"]
     folds = make_date_grouped_splits(
         dates, y=y_churned, n_splits=min(4, dates.dt.normalize().nunique() - 5),
@@ -259,8 +262,11 @@ def run(n_bootstrap: int = 200, seed: int = 20261210) -> tuple[pd.DataFrame, pd.
         "fold_pr_auc", "precision_5pct", "recall_5pct",
         "precision_10pct", "recall_10pct", "precision_20pct", "recall_20pct",
     ]
-    grouped = fold_results.groupby(["feature_group", "feature_count", "model"], as_index=False)
-    summary = grouped[metric_columns].agg(["mean", "std"]).reset_index()
+    summary = (
+        fold_results.groupby(["feature_group", "feature_count", "model"])[metric_columns]
+        .agg(["mean", "std"])
+        .reset_index()
+    )
     summary.columns = [
         "_".join(str(part) for part in column if part != "")
         if isinstance(column, tuple) else str(column)
