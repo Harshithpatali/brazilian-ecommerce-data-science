@@ -148,3 +148,72 @@ The frozen-model result is explicitly labelled **synthetic temporal stress test;
 Calibration is also treated as an empirical question: Platt scaling is fitted on the stable synthetic calibration partition, and raw versus calibrated Brier/ECE values are reported separately in each scenario. Do not assume calibration improves under shift.
 
 The generated CSV includes the delivery outcome label for audit, but the model feature list contains only approval-time predictors. The label is independently reconstructed from the generated actual and promised delivery dates, and the integrity tests verify that they agree.
+
+
+## Latest model robustness analysis (10 December 2026)
+
+This section records the completed GitHub Actions benchmark run. It concerns the **separate approval-time late-delivery task**, not the monthly repeat-purchase model described elsewhere in the main project README.
+
+### Real Olist chronological model selection
+
+The eligible Olist population contains 85,371 orders. Five expanding-window folds use a 2,000-order gap. Model selection is based on mean validation PR-AUC, with the predeclared rule that a challenger must beat Logistic Regression on at least four folds and its mean paired gain must exceed one standard error.
+
+| Candidate | Mean CV PR-AUC | CV PR-AUC standard deviation |
+|---|---:|---:|
+| Published-style L1 Logistic Regression | **0.09906** | 0.05581 |
+| Random Forest | 0.09703 | 0.05830 |
+| HistGradientBoosting | 0.09571 | 0.05929 |
+| Regularized LightGBM | 0.09423 | 0.05448 |
+
+No challenger passed the selection rule. Logistic Regression therefore remains the model selected from actual Olist data. This is a relative selection result; the CV scores are modest and variable across folds.
+
+### Locked historical Olist test
+
+The untouched April–July 2018 test contains 21,333 orders and 876 late deliveries (4.11% prevalence).
+
+| Metric | Raw Logistic Regression | Platt-calibrated |
+|---|---:|---:|
+| PR-AUC | **0.11792** | **0.11792** |
+| ROC-AUC | **0.75249** | **0.75249** |
+| Brier score | **0.03805** | **0.05877** |
+| Precision at top 10% | 14.01% | 14.01% |
+| Recall at top 10% | 34.13% | 34.13% |
+
+The ranking metrics do not change under monotonic Platt scaling. In this run, calibration materially worsened the Brier score on the locked test. Therefore the raw scores are retained as the better probability-scoring result for this test; calibration is not described as an improvement.
+
+At top-10% capacity, the raw model captured 299 of 876 late deliveries (34.13% recall), with 14.01% precision and 3.41× lift over random selection.
+
+### Synthetic challenger comparison
+
+A deterministic generator creates 40,000 synthetic later-period orders, 10,000 in each of four scenarios. These generated labels and features are controlled by a simulated mechanism; they are **not real external observations**.
+
+| Scenario | L1 Logistic PR-AUC | LightGBM PR-AUC | L1 Logistic Brier | LightGBM Brier |
+|---|---:|---:|---:|---:|
+| Stable | 0.1930 | 0.2358 | 0.06817 | 0.06669 |
+| Prevalence shift | 0.2899 | 0.3205 | 0.10886 | 0.10743 |
+| Covariate drift | 0.3656 | 0.4504 | 0.11809 | 0.11234 |
+| Concept drift | 0.3308 | 0.4161 | 0.11730 | 0.11215 |
+
+LightGBM won on PR-AUC and Brier score in all four generated scenarios. It is therefore called the **synthetic challenger winner only**. The synthetic label-generation process includes nonlinear relationships and can favor a nonlinear model; these results do not justify replacing the model selected on real Olist data.
+
+### Frozen actual-Olist model under synthetic shift
+
+The workflow then scored the fitted Olist Logistic Regression model on the same generated scenarios, without retraining or recalibrating it.
+
+| Synthetic scenario | Rows | Event prevalence | Frozen model PR-AUC | ROC-AUC | Brier score |
+|---|---:|---:|---:|---:|---:|
+| Stable | 10,000 | 7.83% | 0.09637 | 0.54376 | 0.07479 |
+| Prevalence shift | 10,000 | 13.20% | 0.15538 | 0.52683 | 0.12423 |
+| Covariate drift | 10,000 | 15.47% | 0.20722 | 0.57650 | 0.14030 |
+| Concept drift | 10,000 | 14.68% | 0.16203 | 0.51985 | 0.13811 |
+
+The frozen model has weak ranking discrimination in these generated populations (ROC-AUC 0.52–0.58). Its Brier skill versus a prevalence-only reference is negative in every scenario. This is a useful controlled brittleness diagnostic, but it cannot estimate performance on real future orders.
+
+### Calibration and interpretation limits
+
+- On the locked historical Olist test, Platt scaling left PR-AUC and ROC-AUC unchanged, as expected for a monotonic transformation, but worsened Brier score from 0.03805 to 0.05877.
+- In the synthetic challenger experiment, calibration effects varied by scenario; Platt scaling was not uniformly beneficial.
+- The frozen-model synthetic stress test also shows poor transfer under the simulated mechanisms. It is not evidence of real post-2018 degradation.
+- The original Olist release ends in August 2018. No qualifying independent post-August-2018 order-level dataset with approval-time predictors and both actual and promised delivery dates has been verified.
+
+**Decision:** retain L1 Logistic Regression as the actual-Olist-selected model under the stated CV rule. Keep LightGBM as a useful synthetic challenger, not a promoted replacement. Describe this work as a portfolio research experiment, not as production-ready or universally robust. Synthetic evaluation must remain clearly separated from genuine external validation.

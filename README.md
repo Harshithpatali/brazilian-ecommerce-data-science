@@ -594,4 +594,15 @@ See [Portfolio Experiment Report](docs/PORTFOLIO_EXPERIMENT_REPORT_2026-11.md) f
 The predictive target is **subsequent repeat purchase**, not exclusively the customer's second purchase. The SQL creates monthly snapshots after the first delivered order and retains snapshots with delivered activity in the trailing 180 days. It labels any delivered order purchased in the next 90 days. Because snapshots continue after earlier repeat purchases, later rows can represent third-or-later purchase opportunities. See [Repeat-Purchase Methodology](docs/churn_methodology.md) and run `python -m scripts.audit_repeat_purchase_cohort` after rebuilding the SQL layer to validate the cohort and target independently.
 
 
+
+## Late-delivery model robustness study (10 December 2026)
+
+A separate approval-time late-delivery experiment benchmarks the original Olist data with expanding chronological CV and an untouched April–July 2018 test. The selected L1 Logistic Regression achieved **CV PR-AUC 0.0991** and locked-test **PR-AUC 0.1179 / ROC-AUC 0.7525** (21,333 orders; 4.11% late-delivery prevalence). Random Forest, HistGradientBoosting and regularized LightGBM did not pass the predeclared CV replacement rule.
+
+A controlled 40,000-row synthetic stress test favored LightGBM over L1 Logistic Regression in all four generated scenarios. However, when the **frozen actual-Olist model** was scored on those same synthetic scenarios, ROC-AUC was only **0.52–0.58**, and Brier skill versus prevalence-only prediction was negative. Platt scaling also worsened locked-test Brier score (0.03805 → 0.05877).
+
+**Interpretation:** keep Logistic Regression as the model selected on real Olist data; treat LightGBM as a synthetic challenger only. Synthetic data is a controlled stress test, not independent future-period validation. No real post-August-2018 Olist-compatible external dataset has been verified. This is a portfolio research result, not a production-ready or universally robust model.
+
+See the detailed [Olist model robustness analysis](research/original_olist_benchmarks/README.md#latest-model-robustness-analysis-10-december-2026) for fold metrics, scenario tables, calibration diagnostics and limitations.
+
 See [`research/original_olist_benchmarks/README.md`](research/original_olist_benchmarks/README.md) for the original Olist late-delivery benchmark, chronological Platt calibration, and the frozen later-period evaluation protocol. The model remains a research ranking/prioritization result, not a production-ready risk-probability or intervention system.
