@@ -64,9 +64,9 @@ jobs:
 
       - name: Evaluate frozen Olist model on synthetic scenarios
         run: |
-          python research/original_olist_benchmarks/evaluate_late_delivery_external.py \\
-            --features reports/original_olist_benchmarks/synthetic_late_delivery_external.csv.gz \\
-            --source-name "Synthetic temporal stress-test data (not real external data)" \\
+          python research/original_olist_benchmarks/evaluate_late_delivery_external.py \
+            --features reports/original_olist_benchmarks/synthetic_late_delivery_external.csv.gz \
+            --source-name "Synthetic temporal stress-test data (not real external data)" \
             --source-url "https://github.com/Harshithpatali/brazilian-ecommerce-data-science/tree/main/research/original_olist_benchmarks"
 
       - name: Upload benchmark outputs
