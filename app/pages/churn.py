@@ -146,11 +146,40 @@ def render() -> None:
         "Predictions refer to the latest snapshot available in the sample data."
     )
 
+    section_title(
+        "Current campaign-ranking decision",
+        "Training-only, purged chronological diagnostics across four folds. Lifetime frequency remains the campaign-ranking benchmark; no full-feature challenger is promoted.",
+    )
+    diagnostic_rows = [
+        {"Candidate": "Lifetime frequency only", "Mean CV PR-AUC": 0.011066, "Mean precision @10%": 0.013138, "Mean recall @10%": 0.155448, "Decision": "Retain as ranking benchmark"},
+        {"Candidate": "Revenue/value + lifetime · Logistic Regression", "Mean CV PR-AUC": 0.013201, "Mean precision @10%": 0.012025, "Mean recall @10%": 0.141277, "Decision": "Research challenger"},
+        {"Candidate": "Full features · HistGradientBoosting", "Mean CV PR-AUC": 0.013280, "Mean precision @10%": 0.011352, "Mean recall @10%": 0.132383, "Decision": "Research challenger"},
+        {"Candidate": "Full features · Logistic Regression", "Mean CV PR-AUC": 0.009306, "Mean precision @10%": 0.007648, "Mean recall @10%": 0.089898, "Decision": "Not selected"},
+    ]
+    st.dataframe(
+        pd.DataFrame(diagnostic_rows).style.format({
+            "Mean CV PR-AUC": "{:.5f}",
+            "Mean precision @10%": "{:.2%}",
+            "Mean recall @10%": "{:.2%}",
+        }),
+        use_container_width=True,
+        hide_index=True,
+    )
+    st.caption(
+        "Means across four expanding-window, date-grouped folds in the training partition only. "
+        "Validation and frozen final-test partitions were not used. PR-AUC alone does not determine campaign value: "
+        "the frequency baseline achieved higher precision and recall at 10% contact capacity than the full-feature challengers."
+    )
+    st.info(
+        "Decision: rank the current historical prospect list by lifetime delivered-order frequency. "
+        "The trained full-feature model remains visible as an experimental comparator, not the campaign default."
+    )
+
     columns = st.columns(4)
     cards = [
-        ("Selected Model", metadata.get("selected_model", "N/A"), "Selected by temporal CV repeat-purchase PR-AUC", "blue"),
+        ("Experimental Challenger", metadata.get("selected_model", "N/A"), "Existing trained artifact; not the campaign-ranking default", "blue"),
         ("Latest Snapshot", str(latest_date.date()), "Historical prediction population", "violet"),
-        ("Average Repeat Probability", f"{latest['repeat_purchase_probability'].mean():.2%}", "Latest snapshot", "teal"),
+        ("Experimental Model Avg. Probability", f"{latest['repeat_purchase_probability'].mean():.2%}", "Comparator only; not used for campaign rank", "teal"),
         ("Eligible Customers", f"{len(latest):,}", "Latest historical cohort", "amber"),
     ]
     for column, (label, value, help_text, accent) in zip(columns, cards):
@@ -160,8 +189,8 @@ def render() -> None:
     test_metrics = metadata["test_metrics"]
     baseline = metadata.get("dummy_baseline", {})
     section_title(
-        "Final chronological test evaluation",
-        "The selected model and calibrator were frozen before the final holdout. Campaign capacity metrics rank customers within each monthly cohort.",
+        "Existing challenger — frozen v6 holdout evaluation",
+        "Historical evaluation of the previously trained full-feature artifact. This does not override the newer training-only frequency-baseline decision or use the holdout for the new diagnostics.",
     )
     metric_columns = st.columns(4)
     values = [
@@ -299,8 +328,8 @@ def render() -> None:
 
     comparison = load_comparison()
     section_title(
-        "Candidate model comparison",
-        "Models are ranked by expanding-window cross-validation PR-AUC for the minority repeat-purchase event; the final test set is not used for selection.",
+        "Original v6 model-selection record",
+        "This comparison belongs to the existing trained-model pipeline. The newer four-fold ablation above is the current campaign-ranking decision and keeps lifetime frequency as the benchmark.",
     )
     if not comparison.empty:
         show = [c for c in ["model", "cv_repeat_purchase_pr_auc", "selected", "best_params"] if c in comparison.columns]
@@ -401,7 +430,7 @@ def render() -> None:
 
     section_title(
         "Latest repeat-purchase prospects",
-        "Customers are ranked by calibrated second-purchase probability. A fixed capacity is more actionable than a global F2 threshold.",
+        "Default ranking uses lifetime delivered-order frequency, the strongest campaign-capacity baseline in the training-only diagnostics. Experimental model probability is shown only for comparison.",
     )
     capacity_view = st.slider(
         "Monthly campaign contact capacity",
@@ -409,10 +438,19 @@ def render() -> None:
         format="%d%%",
     )
     target_count = max(1, int(ceil(len(latest) * capacity_view / 100.0)))
-    prospects = latest.nlargest(target_count, "repeat_purchase_probability").copy()
+    latest["lifetime_delivered_orders"] = pd.to_numeric(
+        latest["lifetime_delivered_orders"], errors="coerce"
+    ).fillna(0.0)
+    prospects = latest.sort_values(
+        ["lifetime_delivered_orders", "customer_unique_id"],
+        ascending=[False, True],
+        kind="mergesort",
+    ).head(target_count).copy()
+    prospects.insert(0, "campaign_rank", range(1, len(prospects) + 1))
     display_cols = [
-        "customer_unique_id", "repeat_purchase_probability",
-        "lifetime_delivered_orders", "first_order_gross_value",
+        "campaign_rank", "customer_unique_id", "lifetime_delivered_orders",
+        "repeat_purchase_probability",
+        "first_order_gross_value",
         "first_order_item_count", "first_order_max_installments",
         "first_order_freight_share", "orders_180d", "revenue_180d",
         "avg_items_per_order_180d", "credit_card_order_share_180d",
@@ -428,7 +466,9 @@ def render() -> None:
         ].map(lambda value: f"{value:.2%}")
     st.caption(
         f"Showing the top {capacity_view}% of the latest snapshot "
-        f"({target_count:,} prospects). This is a historical demo, not a live customer feed."
+        f"({target_count:,} prospects), sorted by lifetime delivered orders. "
+        "Experimental model probability does not determine this rank. "
+        "This is a historical demo, not a live customer feed."
     )
     st.dataframe(shown, use_container_width=True, hide_index=True)
 
