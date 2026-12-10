@@ -34,7 +34,7 @@ def test_monthly_capacity_is_applied_separately_to_each_snapshot_month():
             "2018-02-01", "2018-02-01", "2018-02-01", "2018-02-01",
         ])
     })
-    target = np.array([1, 0, 0, 0, 0, 1, 0, 0])
+    target = np.array([1, 0, 0, 0, 1, 0, 0, 0])
     scores = np.array([0.9, 0.8, 0.7, 0.6, 0.9, 0.8, 0.7, 0.6])
     result = capacity_metrics(frame, target, scores)
     assert result["precision_5pct"] == 1.0
